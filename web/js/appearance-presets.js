@@ -64,12 +64,12 @@ function applyAppearanceSnapshot(value) {
   for (const [key, field] of [["card-density", "density"], ["focus", "focus"], ["trail-size", "trailSize"], ["sky-size", "skySize"], ["sky-count", "skyCount"]]) {
     changes["bm-" + key] = String(settings[field]);
   }
-  let persisted = true;
+  let saveError = "";
   try { bookmarkStorage.changeMany(changes); }
-  catch (e) { persisted = false; }
+  catch (error) { saveError = error?.message || "配置写入失败"; }
   const previousLayout = document.documentElement.dataset.layout;
   for (const key of Object.keys(APPEARANCE_PRESET_CHOICES)) appearanceChoices[key].apply(settings[key], false, key === "fx" && settings.fxFollowsSystem);
-  if (typeof applyAdvanced === "function") applyAdvanced(settings.advanced || {}, false);
+  if (typeof applyAdvanced === "function") applyAdvanced(settings.advanced || {}, false, saveError);
   appearanceDensity.apply(settings.density, false);
   setTrailSize(settings.trailSize, false);
   setSkySize(settings.skySize, false);
@@ -78,7 +78,7 @@ function applyAppearanceSnapshot(value) {
   applyFocusMode(settings.focus);
   if (previousLayout !== settings.layout) render();
   window.dispatchEvent(new Event("bm-fx"));
-  return persisted;
+  return !saveError;
 }
 
 function initAppearancePresets() {
@@ -92,7 +92,7 @@ function initAppearancePresets() {
   trigger.dataset.setting = "presets";
   trigger.setAttribute("aria-expanded", "false");
   trigger.setAttribute("aria-controls", "appearancePanel");
-  appearanceCategories.append(trigger);
+  appearanceCategories.insertBefore(trigger, appearanceCategories.querySelector('[data-setting="wallpaper"]'));
   const section = document.createElement("section");
   section.className = "appearance-group appearance-presets-section";
   section.dataset.settingPanel = "presets";

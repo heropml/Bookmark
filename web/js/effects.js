@@ -61,6 +61,16 @@ function placeFirework(d, center) {
   d.cx = center ? center.x : innerWidth * (.12 + Math.random() * .76);
   d.cy = center ? center.y : innerHeight * (.12 + Math.random() * .54);
 }
+function auroraGradient(hue, alpha) {
+  // 偏心渐变让光带向上扩散，短轴和两端都平滑过渡到透明。
+  const gradient = fxCtx.createRadialGradient(0, .46, 0, 0, 0, 1);
+  const color = "hsla(" + Math.round(hue) + ", 88%, 62%, ";
+  gradient.addColorStop(0, color + alpha + ")");
+  gradient.addColorStop(.25, color + alpha * .84 + ")");
+  gradient.addColorStop(.65, color + alpha * .24 + ")");
+  gradient.addColorStop(1, color + "0)");
+  return gradient;
+}
 function skyPopulate() {
   skyDrops = [];
   const intensity = weatherIntensity(currentWeatherCode);
@@ -99,7 +109,15 @@ function skyPopulate() {
     }
     else if (skyType === "fireflies") { d.ph2 = Math.random() * 6.28; d.r = (1.1 + Math.random() * 1.6) * S; }
     else if (skyType === "blossom") { d.v = 0.4 + Math.random() * 0.6; d.r = (2.4 + Math.random() * 2.6) * S; d.rot = Math.random() * 6.28; d.spin = (Math.random() - 0.5) * 0.06; }
-    else if (skyType === "aurora") { d.y = innerHeight * (.12 + i / Math.max(n, 1) * .56); d.v = .006 + Math.random() * .008; d.r = (55 + Math.random() * 90) * S; d.hue = 155 + Math.random() * 145; d.alpha = .05 + Math.random() * .055; }
+    else if (skyType === "aurora") {
+      // 缓存相对位置，窗口缩放时保留渐变与动画进度。
+      d.xRatio = .2 + .6 * Math.random();
+      d.yRatio = .12 + (i + .5) / n * .64;
+      d.v = .003 + Math.random() * .004;
+      d.r = (90 + Math.random() * 90) * S;
+      const alpha = (.13 + Math.random() * .07) / Math.sqrt(Math.max(1, skyCount * S));
+      d.gradient = auroraGradient(155 + Math.random() * 130, alpha);
+    }
     else if (skyType === "bubbles") { d.v = (.18 + Math.random() * .48) * S; d.r = (3 + Math.random() * 9) * S; d.wind = .12 + Math.random() * .32; d.alpha = .12 + Math.random() * .3; }
     else if (skyType === "fireworks") {
       const center = fireworkCenters[i % fireworkCenters.length];
@@ -288,17 +306,14 @@ function skyFrame(ts) {
     fxCtx.globalCompositeOperation = "screen";
     for (const d of skyDrops) {
       d.ph += d.v * dt;
-      const wave = Math.sin(d.ph) * 36 * skyScale;
-      const g = fxCtx.createLinearGradient(0, d.y, innerWidth, d.y + wave);
-      g.addColorStop(0, "hsla(" + d.hue.toFixed(0) + ", 88%, 62%, 0)");
-      g.addColorStop(.45, "hsla(" + d.hue.toFixed(0) + ", 88%, 62%, " + d.alpha.toFixed(3) + ")");
-      g.addColorStop(1, "hsla(" + ((d.hue + 70) % 360).toFixed(0) + ", 88%, 66%, 0)");
-      fxCtx.strokeStyle = g;
-      fxCtx.lineWidth = d.r;
-      fxCtx.beginPath();
-      fxCtx.moveTo(-d.r, d.y + wave);
-      fxCtx.bezierCurveTo(innerWidth * .28, d.y - wave, innerWidth * .68, d.y + wave, innerWidth + d.r, d.y - wave * .4);
-      fxCtx.stroke();
+      fxCtx.save();
+      const y = innerHeight * d.yRatio;
+      fxCtx.translate(innerWidth * (d.xRatio + .13 * Math.cos(d.ph)), y + d.r * .42 * Math.sin(d.ph));
+      fxCtx.rotate(.24 * Math.sin(d.ph * .7 + y / 100));
+      fxCtx.scale(Math.max(1, innerWidth * .58), d.r);
+      fxCtx.fillStyle = d.gradient;
+      fxCtx.fillRect(-1, -1, 2, 2);
+      fxCtx.restore();
     }
     fxCtx.restore();
   } else if (skyType === "bubbles") {

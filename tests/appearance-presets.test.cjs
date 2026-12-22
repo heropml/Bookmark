@@ -34,6 +34,10 @@ function fixture(stored = {}) {
     }
     get innerHTML() { return this._html; }
     append(...children) { this.children.push(...children); }
+    insertBefore(child, ref) {
+      if (ref === null) this.append(child);
+      else this.children.splice(this.children.indexOf(ref), 0, child);
+    }
     replaceChildren(...children) { this.children = children; }
     setAttribute(key, value) { this.attributes[key] = value; }
     getAttribute(key) { return this.attributes[key] ?? null; }
@@ -61,6 +65,13 @@ function fixture(stored = {}) {
   root.dataset = { skin: 'aurora', icon: 'logo', layout: 'classic', motion: 'float', trail: 'stardust', sky: 'auto', fx: 'on', focus: 'off' };
   const body = new Element('body');
   const appearanceBody = new Element();
+  const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
+  for (const [, key, content] of html.matchAll(/<button [^>]*data-setting="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)) {
+    const button = new Element('button');
+    button.dataset.setting = key;
+    button.innerHTML = content;
+    element('appearanceCategories').append(button);
+  }
   element('appearancePanel').append(appearanceBody);
   element('appearancePanel').queries['.appearance-body'] = appearanceBody;
   const localStorage = {
@@ -104,7 +115,7 @@ function fixture(stored = {}) {
   const form = section.querySelector('form');
   const list = section.querySelector('ul');
   const status = section.querySelector('.sync-status');
-  const trigger = element('appearanceCategories').children.at(-1);
+  const trigger = element('appearanceCategories').querySelector('[data-setting="presets"]');
   const open = () => {
     run('setAppearanceOpen(true)');
     trigger.click();
@@ -122,6 +133,33 @@ function fixture(stored = {}) {
     renderCount: () => renderCount, populationCount: () => populationCount
   };
 }
+
+function advancedFixture() {
+  const app = fixture();
+  app.run(fs.readFileSync(path.join(__dirname, '../web/js/advanced.js'), 'utf8'));
+  app.run(`
+    function readJson() { return {}; }
+    function setInterval() {}
+    document.hasFocus = () => true;
+    initAdvanced();
+  `);
+  return app;
+}
+
+test('本地壁纸排在倒数第二位，位于外观方案与高级设置之间', () => {
+  const order = advancedFixture().elements.get('appearanceCategories').children.map(button => button.dataset.setting);
+  assert.deepEqual(order.slice(-3), ['presets', 'wallpaper', 'advanced']);
+});
+
+test('每个外观分类的图标都有悬停循环动画', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../web/css/appearance.css'), 'utf8');
+  const loops = [...css.matchAll(/\.appearance-category:hover \.(art-[\w-]+)\s*\{[^}]*animation:\s*([\w-]+)[^}]*\binfinite\b/g)];
+  for (const button of advancedFixture().elements.get('appearanceCategories').children) {
+    const classes = [...button.innerHTML.matchAll(/class="([^"]+)"/g)].flatMap(match => match[1].split(/\s+/));
+    assert.ok(loops.some(([, name, animation]) => classes.includes(name) && css.includes('@keyframes ' + animation)),
+      button.dataset.setting);
+  }
+});
 
 test('初始化外观和密度只读取配置，不将默认值写回本地文件', () => {
   const app = fixture();
@@ -207,6 +245,27 @@ test('方案可以恢复自动配色和系统动态效果跟随，之后手动�
   app.setMedia('(prefers-reduced-motion: reduce)', false);
   assert.equal(app.root.dataset.fx, 'off');
   assert.equal(app.snapshot().fxFollowsSystem, false);
+});
+
+test('方案写入失败时高级设置保留未保存提示，成功保存整套方案才清除', () => {
+  const app = advancedFixture();
+  const status = app.elements.get('advancedStatus');
+  const preset = { ...app.snapshot(), advanced: { radius: 26 } };
+  const save = app.run('bookmarkStorage.changeMany');
+  app.run('bookmarkStorage.changeMany = () => { throw Error("配置写入已暂停"); }');
+  assert.equal(app.setSnapshot(preset), false);
+  assert.equal(app.snapshot().advanced.radius, 26);
+  assert.match(status.textContent, /未能保存/);
+  assert.equal(status.title, '配置写入已暂停');
+  app.run('applyAdvanced({radius: 10}, false)');
+  assert.match(status.textContent, /未能保存/);
+  assert.equal(app.setSnapshot(preset), false);
+  assert.match(status.textContent, /未能保存/);
+  app.run('bookmarkStorage').changeMany = save;
+  assert.equal(app.setSnapshot(preset), true);
+  assert.equal(status.textContent, '');
+  assert.equal(status.title, '');
+  assert.deepEqual(JSON.parse(app.storage.get('bm-advanced')), preset.advanced);
 });
 
 test('超限方案允许本页预览，原有全部字段保持不变', () => {
@@ -329,15 +388,14 @@ test('同名的重复方案只保留第一份，删除后不会再出现', () =>
   assert.equal(app.list.children[0].className, 'appearance-presets-empty');
 });
 
-test('斜移进入外观详情时保持当前页，停留或点击才切换分类', () => {
+test('斜移保持当前页，悬停 300 毫秒才切换并加载外观方案，点击立即切换', () => {
   const app = fixture();
   const categories = app.elements.get('appearanceCategories');
   const panel = app.elements.get('appearancePanel');
   const addSection = key => {
-    const trigger = app.run('document.createElement("button")');
+    const trigger = categories.querySelector('[data-setting="' + key + '"]');
     const group = app.run('document.createElement("section")');
-    trigger.dataset.setting = group.dataset.settingPanel = key;
-    categories.append(trigger);
+    group.dataset.settingPanel = key;
     panel.querySelector('.appearance-body').append(group);
     return trigger;
   };
@@ -345,45 +403,91 @@ test('斜移进入外观详情时保持当前页，停留或点击才切换分�
   const wallpaper = addSection('wallpaper');
   const hover = target => categories.fire('pointerover', { target, pointerType: 'mouse', relatedTarget: null });
   app.run('setAppearanceOpen(true)');
-  const pending = app.run(`const pending = new Set();
-    setTimeout = callback => { pending.add(callback); return callback; };
+  const pending = app.run(`const pending = new Map();
+    setTimeout = (callback, delay) => { pending.set(callback, delay); return callback; };
     clearTimeout = id => pending.delete(id);
     pending;`);
-  const flush = () => {
-    for (const callback of [...pending]) { pending.delete(callback); callback(); }
+  const advance = ms => {
+    for (const [callback, delay] of [...pending]) {
+      if (delay > ms) pending.set(callback, delay - ms);
+      else { pending.delete(callback); callback(); }
+    }
   };
   hover(skin);
   assert.equal(app.run('appearanceSection'), 'skin');
   app.trigger.fire('pointerover', { pointerType: 'mouse', relatedTarget: null });
   hover(app.trigger);
   categories.fire('pointerout', { target: app.trigger, relatedTarget: panel });
-  flush();
+  advance(300);
   assert.equal(app.list.children.length, 0, '经过方案入口不读取方案或重绘列表');
   const body = panel.querySelector('.appearance-body');
   body.scrollTop = 60;
   hover(wallpaper);
-  const first = [...pending][0];
+  const first = pending.keys().next().value;
   assert.ok(first);
   categories.fire('pointermove', { target: wallpaper, pointerType: 'mouse', movementX: -12 });
   assert.ok(!pending.has(first));
   categories.fire('pointerout', { target: wallpaper, relatedTarget: panel });
-  flush();
+  advance(300);
   assert.equal(app.run('appearanceSection'), 'skin');
   assert.equal(skin.getAttribute('aria-expanded'), 'true');
   assert.equal(body.scrollTop, 60);
+  hover(app.trigger);
+  advance(299);
+  assert.equal(app.run('appearanceSection'), 'skin');
+  assert.equal(app.list.children.length, 0);
+  advance(1);
+  assert.equal(app.run('appearanceSection'), 'presets');
+  assert.equal(app.list.children.length, 1);
   hover(wallpaper);
-  flush();
+  advance(299);
+  assert.equal(app.run('appearanceSection'), 'presets');
+  advance(1);
   assert.equal(app.run('appearanceSection'), 'wallpaper');
   hover(skin);
   categories.fire('click', { target: app.trigger });
   assert.equal(app.run('appearanceSection'), 'presets');
   assert.equal(app.list.children.length, 1);
-  flush();
+  advance(300);
   assert.equal(app.run('appearanceSection'), 'presets');
   hover(wallpaper);
   app.elements.get('appearanceClose').click();
-  flush();
+  advance(300);
   assert.ok(panel.hidden);
+});
+
+test('从详情返回保留菜单滚动位置，重新打开回到顶部并聚焦第一项', () => {
+  const app = fixture();
+  const menu = app.elements.get('appearanceMenu');
+  const first = app.elements.get('appearanceCategories').children[0];
+  app.open();
+  menu.scrollTop = 223;
+  app.elements.get('appearanceBack').click();
+  assert.equal(menu.scrollTop, 223);
+  assert.equal(app.activeElement(), app.trigger);
+  app.run('setAppearanceOpen(false); setAppearanceOpen(true)');
+  assert.equal(menu.scrollTop, 0);
+  assert.equal(app.activeElement(), first);
+});
+
+test('底栏的全部重置和保存提示只在高级设置中显示，切换或关闭时隐藏', () => {
+  const app = fixture();
+  const section = app.run('document.createElement("section")');
+  section.dataset.settingPanel = 'advanced';
+  app.elements.get('appearancePanel').querySelector('.appearance-body').append(section);
+  app.open();
+  const reset = app.elements.get('advancedReset');
+  const status = app.elements.get('advancedStatus');
+  assert.equal(reset.hidden, true);
+  app.run('showAppearanceSection("advanced", false)');
+  assert.equal(reset.hidden, false);
+  assert.equal(status.hidden, false);
+  app.run('showAppearanceSection("presets", false)');
+  assert.equal(reset.hidden, true);
+  assert.equal(status.hidden, true);
+  app.run('showAppearanceSection("advanced", false); setAppearanceOpen(false)');
+  assert.equal(reset.hidden, true);
+  assert.equal(status.hidden, true);
 });
 
 test('窄屏外观菜单保持可点击，鼠标经过时不提前切到子面板', () => {

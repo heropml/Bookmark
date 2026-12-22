@@ -84,6 +84,56 @@ test('八种新背景都能创建粒子并完成首帧绘制', () => {
   }
 });
 
+test('极光沿光带宽度渐隐，不再出现硬边描线，大小和数量可调', () => {
+  const app = effectsFixture();
+  const ctx = app.run('fxCtx');
+  const gradients = [], scales = [];
+  ctx.stroke = () => assert.fail('粗描边会在浅色背景上形成横条');
+  ctx.createRadialGradient = () => {
+    const stops = [];
+    gradients.push(stops);
+    return { addColorStop: (at, color) => stops.push([at, color]) };
+  };
+  ctx.scale = (x, y) => scales.push([x, y]);
+  app.run('Math.random = () => .5; skyType = "aurora"; skyRunning = true; skyPopulate(); skyFrame(16)');
+  assert.equal(gradients.length, 7);
+  for (const stops of gradients) {
+    assert.equal(stops[0][0], 0);
+    assert.equal(stops.at(-1)[0], 1);
+    assert.match(stops.at(-1)[1], /, 0\)$/);
+  }
+  assert.equal(scales.length, 7);
+  const radius = scales[0][1];
+  app.run('skyFrame(60)');
+  assert.equal(gradients.length, 7, '动画帧复用渐变');
+  app.run('setSkySize(2, true)');
+  gradients.length = scales.length = 0;
+  app.run('setSkyCount(2, true); skyFrame(100)');
+  assert.equal(gradients.length, 14);
+  assert.equal(scales[0][1], radius * 2);
+});
+
+test('极光随窗口宽高缩放，光带留在视口内且不重建渐变', () => {
+  const app = effectsFixture();
+  const centers = [];
+  const ctx = app.run('fxCtx');
+  ctx.translate = (x, y) => centers.push([x, y]);
+  ctx.createRadialGradient = () => ({ addColorStop() {} });
+  app.run('Math.random = () => .5; innerWidth = 2560; innerHeight = 1440; skyType = "aurora"; skyRunning = true; skyPopulate()');
+  const gradients = Array.from(app.run('skyDrops'), d => d.gradient);
+  for (const [width, height, time] of [[2560, 1440, 16], [390, 667, 60], [568, 320, 110], [1920, 1080, 155]]) {
+    Object.assign(app.context, { innerWidth: width, innerHeight: height, time });
+    centers.length = 0;
+    app.run('fxResize(); skyFrame(time)');
+    assert.equal(centers.length, gradients.length);
+    const drops = app.run('skyDrops');
+    for (const [index, [x, y]] of centers.entries()) {
+      assert.ok(x > 0 && x < width && y > 0 && y < height, [width, height, x, y].join(', '));
+      assert.equal(drops[index].gradient, gradients[index]);
+    }
+  }
+});
+
 test('失焦时保留天气和画布，恢复焦点复用原粒子，暂停期间仍能关闭特效', () => {
   const app = effectsFixture();
   const data = app.root.dataset;

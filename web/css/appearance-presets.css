@@ -13,4 +13,10 @@
 .appearance-preset-copy small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .appearance-preset-actions { display: flex; gap: 5px; }
 .appearance-presets-empty { color: var(--muted); font-size: 12px; }
+@media (width > 1000px) {
+  .appearance-preset-form input { padding: 8px 9px; }
+  .appearance-presets-section button.appearance-preset-save, .appearance-preset-actions button { padding: 6px 9px; }
+  .appearance-presets-list { margin-top: 11px; }
+  .appearance-presets-list > li { gap: 11px; padding: 11px 0; }
+}
 @media (max-width: 480px) { .appearance-presets-list > li { align-items: flex-start; flex-wrap: wrap; } .appearance-preset-copy { flex-basis: 100%; } .appearance-preset-actions { margin-left: auto; } }

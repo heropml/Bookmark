@@ -14,8 +14,9 @@ const advancedToggles = {
   power: ["低功耗模式", "暂停动画、壁纸轮播和毛玻璃效果"]
 };
 const accentChoices = {
-  "": "跟随主题", "#36b89a": "青绿", "#38bdf8": "天蓝", "#a78bfa": "淡紫",
-  "#fb7185": "玫红", "#f5a642": "琥珀"
+  "": "跟随主题", "#65bd66": "草绿", "#36b89a": "青绿", "#38bdf8": "天蓝",
+  "#508af5": "湖蓝", "#6366f1": "靛蓝", "#a78bfa": "淡紫", "#e879bd": "粉紫",
+  "#fb7185": "玫红", "#fb8058": "珊瑚橙", "#f5a642": "琥珀"
 };
 const fontChoices = {
   system: ["系统默认", "system-ui, sans-serif"],
@@ -59,7 +60,7 @@ function initAdvanced() {
   section.id = "advanced";
   section.dataset.settingPanel = "advanced";
   section.dataset.title = "高级设置";
-  section.dataset.description = "未调整的项目沿用主题。可在「外观方案」中保存当前设置。";
+  section.dataset.description = "点击滑块右侧的数值可单独恢复默认。可在「外观方案」中保存当前设置。";
   section.hidden = true;
   const trigger = document.createElement("button");
   trigger.type = "button";
@@ -68,7 +69,11 @@ function initAdvanced() {
   trigger.setAttribute("aria-controls", "appearancePanel");
   trigger.setAttribute("aria-expanded", "false");
   trigger.innerHTML = `<span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-      <path d="M10 13h32M10 24h32M10 35h32" opacity=".55"/><g fill="var(--bg)"><circle cx="21" cy="13" r="4"/><circle cx="35" cy="24" r="4"/><circle cx="16" cy="35" r="4"/></g></svg></span>
+      <path d="M10 13h32M10 24h32M10 35h32" opacity=".55"/><g fill="var(--bg)">
+        <circle class="art-animated art-slider" cx="21" cy="13" r="4"/>
+        <circle class="art-animated art-slider" cx="35" cy="24" r="4"/>
+        <circle class="art-animated art-slider" cx="16" cy="35" r="4"/>
+      </g></svg></span>
       <span class="appearance-category-copy"><b>${section.dataset.title}</b><small>配色、卡片、字体与节能</small></span>
       <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
   appearanceCategories.append(trigger);
@@ -87,15 +92,35 @@ function initAdvanced() {
     </div>
     <div class="fine-ranges">
     ${Object.entries(advancedRanges).map(([key, [label,min,max,,,step]]) =>
-      `<label class="fine-range">${label}<input type="range" min="${min}" max="${max}" step="${step || 1}" data-field="${key}"><output></output></label>`).join("")}
+      `<div class="fine-range">
+        <label for="advanced-${key}">${label}</label>
+        <input id="advanced-${key}" type="range" min="${min}" max="${max}" step="${step || 1}" data-field="${key}">
+        <button type="button" class="appearance-reset" disabled>默认</button>
+      </div>`).join("")}
     </div>
     <div class="fine-toggles">${Object.entries(advancedToggles).map(([key, [label, detail]]) =>
-      `<label><span>${label}</span><small>${detail}</small><input type="checkbox" role="switch" data-field="${key}"></label>`).join("")}</div>
-    <div class="fine-reset"><button type="button" class="library-button">全部恢复默认</button></div>
-    <p role="status"></p>`;
+      `<label><span>${label}</span><small>${detail}</small><input type="checkbox" role="switch" data-field="${key}"></label>`).join("")}</div>`;
   appearancePanel.querySelector(".appearance-body").append(section);
   const inputs = [...section.querySelectorAll("[data-field]")];
-  const status = section.querySelector("p");
+  for (const input of inputs) {
+    if (input.type !== "range") continue;
+    const key = input.dataset.field;
+    input.nextElementSibling.onclick = () => {
+      // 清除覆盖值，让以后切换的主题也能使用各自的默认样式。
+      applyAdvanced({ ...advancedSettings, [key]: undefined });
+      input.focus({ preventScroll: true });
+    };
+  }
+  const status = document.getElementById("advancedStatus");
+  const showSaveStatus = (reason = "") => {
+    status.textContent = reason ? "未能保存，仅当前页面生效。" : "";
+    status.title = reason;
+  };
+  // 本地服务延迟写入，失败时配置可能已在页面上生效。
+  window.addEventListener("bookmark-preferences-status", () => {
+    const state = bookmarkPreferences.status();
+    if (state.blocked) showSaveStatus(state.message);
+  });
   const syncTheme = () => {
     const base = appearanceChoices.skin.value();
     const skin = advancedSettings.dayNight ? daytimeSkin() : base === "auto" ? autoSkin() : base;
@@ -106,18 +131,8 @@ function initAdvanced() {
       window.dispatchEvent(new Event("bm-fx"));
     }
   };
-  applyAdvanced = (value, persist = true) => {
-    const next = cleanAdvanced(value);
+  const renderAdvanced = next => {
     const powerChanged = next.power !== advancedSettings.power;
-    let saved = true;
-    status.textContent = "";
-    if (persist) {
-      try { saveLibraryValue("bm-advanced", next); }
-      catch (error) {
-        saved = false;
-        status.textContent = "已应用到当前页面，未能保存。" + error.message;
-      }
-    }
     advancedSettings = next;
     paintAdvanced(root, next);
     for (const input of inputs) {
@@ -127,10 +142,15 @@ function initAdvanced() {
         input.checked = input.value === (field || "").toLowerCase();
       } else if (input.type === "checkbox") input.checked = !!field;
       else if (input.type === "range") {
-        const [, min, max, initial, unit] = advancedRanges[key];
+        const [label, min, max, initial, unit] = advancedRanges[key];
         input.value = field ?? initial;
         input.style.setProperty("--progress", (input.value - min) * 100 / (max - min) + "%");
-        input.nextElementSibling.textContent = field === undefined ? "默认" : field + unit;
+        const button = input.nextElementSibling;
+        button.disabled = field === undefined;
+        button.textContent = button.disabled ? "默认" : field + unit;
+        button.title = button.disabled ? label + "已跟随主题" : "恢复" + label + "的主题默认值";
+        button.ariaLabel = button.textContent + "，" + button.title;
+        input.ariaValueText = button.disabled ? "跟随主题" : button.textContent;
       } else {
         input.value = field || "#70c4ff";
         input.parentElement.classList.toggle("custom", !!field && !Object.hasOwn(accentChoices, field.toLowerCase()));
@@ -138,18 +158,31 @@ function initAdvanced() {
     }
     syncTheme();
     if (powerChanged) window.dispatchEvent(new Event("bm-fx"));
-    return saved;
+  };
+  applyAdvanced = (value, persist = true, presetError) => {
+    const next = cleanAdvanced(value);
+    // 方案已统一写入，直接使用其保存结果。单纯预览没有结果，保留上次提示。
+    let reason = persist ? "" : presetError;
+    if (persist) {
+      try { saveLibraryValue("bm-advanced", next); }
+      catch (error) { reason = error?.message || "配置写入失败"; }
+    }
+    if (reason !== undefined) showSaveStatus(reason);
+    renderAdvanced(next);
+    return !reason;
   };
   function updateField(event) {
     const input = event.target;
     const field = input.dataset.field;
     if (!field) return;
-    applyAdvanced({ ...advancedSettings, [field]: input.type === "range" ? input.valueAsNumber :
-      input.type === "checkbox" ? input.checked : input.value }, event.type === "change");
+    const next = { ...advancedSettings, [field]: input.type === "range" ? input.valueAsNumber :
+      input.type === "checkbox" ? input.checked : input.value };
+    if (event.type === "change") applyAdvanced(next);
+    else renderAdvanced(cleanAdvanced(next));
   }
   section.addEventListener("input", updateField);
   section.addEventListener("change", updateField);
-  section.querySelector("button").onclick = () => applyAdvanced({});
+  document.getElementById("advancedReset").onclick = () => applyAdvanced({});
   applyAdvanced(readJson("bm-advanced"), false);
   document.getElementById("skinChoices").addEventListener("click", event => {
     if (event.target.closest(".choice") && advancedSettings.dayNight) applyAdvanced({ ...advancedSettings, dayNight: false });

@@ -56,7 +56,11 @@ function advancedPage(value) {
   const css = new Map();
   const root = { dataset: { skin: "aurora" }, style: { setProperty: (key, v) => css.set(key, v) } };
   const handlers = {};
-  const field = { dataset: { field: "radius" }, type: "range", nextElementSibling: {}, style: { setProperty: (key, v) => css.set(key, v) } };
+  const ranges = Object.fromEntries(Object.keys(vm.runInContext("advancedRanges", context)).map(key => [key, {
+    dataset: { field: key }, type: "range", nextElementSibling: {}, focus() { this.focused = true; },
+    style: { setProperty: (name, v) => css.set(key + name, v) }
+  }]));
+  const field = ranges.radius;
   const radio = (field, value) => ({ dataset: { field }, type: "radio", value });
   const fonts = [radio("font", ""), radio("font", "mono")];
   const colors = [radio("accent", ""), radio("accent", "#38bdf8")];
@@ -66,8 +70,8 @@ function advancedPage(value) {
   const reset = {};
   const element = () => ({
     dataset: {}, after() {}, append() {}, setAttribute() {},
-    querySelector: selector => selector === "p" ? status : selector === "button" ? reset : element(),
-    querySelectorAll: () => [field, ...fonts, ...colors, power],
+    querySelector: () => element(),
+    querySelectorAll: () => [...Object.values(ranges), ...fonts, ...colors, power],
     addEventListener(type, listener) { handlers[type] = listener; }
   });
   const fav = {};
@@ -75,7 +79,7 @@ function advancedPage(value) {
   Object.assign(context, {
     document: {
       documentElement: root, createElement: element, head: { appendChild: link => Object.assign(fav, link) },
-      hasFocus: () => true, getElementById: element, addEventListener() {}
+      hasFocus: () => true, getElementById: id => ({ advancedReset: reset, advancedStatus: status })[id] || element(), addEventListener() {}
     },
     appearancePanel: element(), appearanceCategories: { append: child => categories.push(child) },
     appearanceChoices: { skin: { value: () => "paper" } },
@@ -84,7 +88,7 @@ function advancedPage(value) {
     setInterval() {}, Event: class {}, window: { addEventListener() {}, dispatchEvent() {} }
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/js/bootstrap.js"), "utf8"), context);
-  return { context, root, css, fav, field, handlers, status, categories, fonts, colors, power, reset };
+  return { context, root, css, fav, field, ranges, handlers, status, categories, fonts, colors, power, reset };
 }
 
 test("高级设置排在外观方案之后，字体、强调色和开关随配置恢复和重置", () => {
@@ -97,7 +101,7 @@ test("高级设置排在外观方案之后，字体、强调色和开关随配�
   context.initAdvanced();
   assert.match(categories.at(-1).innerHTML, /<b>高级设置<\/b>/);
   assert.ok(fonts[1].checked && colors[1].checked && power.checked);
-  assert.equal(css.get("--progress"), "0%");
+  assert.equal(css.get("radius--progress"), "0%");
   handlers.change({ type: "change", target: fonts[0] });
   assert.deepEqual(saved, { accent: "#38BDF8", power: true, radius: 0 });
   handlers.change({ type: "change", target: colors[0] });
@@ -105,7 +109,84 @@ test("高级设置排在外观方案之后，字体、强调色和开关随配�
   reset.onclick();
   assert.deepEqual(saved, {});
   assert.ok(fonts[0].checked && colors[0].checked && !power.checked);
-  assert.equal(css.get("--progress"), "50%");
+  assert.equal(css.get("radius--progress"), "50%");
+});
+
+test("逐项恢复七个滑块只移除当前覆盖值，其他滑块、配色、字体和开关不变", () => {
+  const values = { opacity: 68, blur: 0, radius: 36, gap: 0, shadow: 60, size: 24, weight: 300 };
+  const others = { accent: "#123456", font: "mono", dayNight: true, minimal: true, power: true };
+  const { context, root, css, ranges } = advancedPage(JSON.stringify({ ...values, ...others }));
+  const writes = [];
+  context.saveLibraryValue = (key, data) => writes.push([key, { ...data }]);
+  context.initAdvanced();
+  const definitions = vm.runInContext("advancedRanges", context);
+  assert.equal(ranges.opacity.nextElementSibling.textContent, "68%");
+  for (const [key, input] of Object.entries(ranges)) {
+    const button = input.nextElementSibling;
+    const [label, min, max, initial] = definitions[key];
+    assert.equal(button.disabled, false);
+    assert.ok(button.title.includes(label));
+    button.onclick();
+    delete values[key];
+    assert.deepEqual(writes.shift(), ["bm-advanced", { ...values, ...others }]);
+    assert.equal(button.disabled, true);
+    assert.equal(button.textContent, "默认");
+    assert.equal(input.value, initial);
+    assert.equal(css.get(key + "--progress"), (initial - min) * 100 / (max - min) + "%");
+    assert.equal(css.get("--user-" + key), "");
+    assert.ok(!root.dataset.overrides.split(" ").includes(key));
+    assert.equal(root.dataset.power, "on");
+    assert.equal(root.dataset.skin, context.daytimeSkin());
+    assert.ok(input.focused);
+  }
+  assert.equal(writes.length, 0);
+});
+
+test("数值等于滑块初始位置仍可恢复主题默认，重新加载后只保留其他设置", () => {
+  const { context, field, handlers } = advancedPage('{"gap":0}');
+  let saved;
+  context.saveLibraryValue = (key, data) => { saved = JSON.stringify(data); };
+  context.initAdvanced();
+  assert.equal(field.nextElementSibling.disabled, true);
+  field.valueAsNumber = 18;
+  handlers.change({ type: "change", target: field });
+  assert.equal(field.nextElementSibling.textContent, "18px");
+  assert.equal(field.nextElementSibling.disabled, false);
+  field.nextElementSibling.onclick();
+  const reopened = advancedPage(saved);
+  reopened.context.initAdvanced();
+  assert.equal(reopened.root.dataset.overrides, "gap");
+  assert.equal(reopened.field.nextElementSibling.disabled, true);
+  assert.equal(reopened.ranges.gap.nextElementSibling.textContent, "0px");
+});
+
+test("单项恢复后新方案只保存剩余设置，应用旧方案仍能再次单独恢复", () => {
+  const { context, ranges } = advancedPage('{"opacity":68,"gap":0}');
+  context.saveLibraryValue = () => {};
+  context.initAdvanced();
+  const apply = value => {
+    context.value = value;
+    vm.runInContext("applyAdvanced(value, false)", context);
+  };
+  const snapshot = () => vm.runInContext("captureAppearanceSnapshot()", context);
+  for (const file of ["config", "appearance-presets"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/js/" + file + ".js"), "utf8"), context);
+  }
+  Object.assign(context, { appearanceDensity: { value: () => 100 }, trailScale: 1, skyScale: 1, skyCount: 1 });
+  vm.runInContext(`for (const [key, choices] of Object.entries(APPEARANCE_PRESET_CHOICES)) {
+    appearanceChoices[key] = { value: () => choices[0].id, followsSystem: () => false };
+  }`, context);
+  const before = snapshot();
+  ranges.opacity.nextElementSibling.onclick();
+  const after = snapshot();
+  assert.deepEqual({ ...after.advanced }, { gap: 0 });
+  ranges.gap.nextElementSibling.onclick();
+  assert.ok(!Object.hasOwn(snapshot(), "advanced"));
+  apply(before.advanced);
+  assert.equal(ranges.opacity.nextElementSibling.textContent, "68%");
+  assert.equal(ranges.opacity.nextElementSibling.disabled, false);
+  ranges.opacity.nextElementSibling.onclick();
+  assert.deepEqual(snapshot().advanced, after.advanced);
 });
 
 test("首屏恢复昼夜、极简、节能、卡片和字体，损坏的配置不影响基础主题", () => {
@@ -121,6 +202,44 @@ test("首屏恢复昼夜、极简、节能、卡片和字体，损坏的配置�
   assert.equal(css.get("--skin-accent"), "#123456");
   assert.equal(css.get("--user-blur"), "");
   assert.equal(advancedPage("{").root.dataset.skin, "paper");
+});
+
+test("全部恢复失败在固定底栏提示，预览时保留，下一次保存成功后清除", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
+  assert.match(html, /<div class="appearance-note">\s*<span id="advancedStatus" role="status"/);
+  const { context, reset, field, status, handlers } = advancedPage('{"radius":20}');
+  context.initAdvanced();
+  context.saveLibraryValue = () => { throw Error("quota"); };
+  reset.onclick();
+  assert.match(status.textContent, /未能保存/);
+  assert.equal(status.title, "quota");
+  field.valueAsNumber = 14;
+  handlers.input({ type: "input", target: field });
+  assert.match(status.textContent, /未能保存/);
+  context.saveLibraryValue = () => {};
+  handlers.change({ type: "change", target: field });
+  assert.equal(status.textContent, "");
+  assert.equal(status.title, "");
+});
+
+test("本机延迟写入失败时，底栏也会显示未保存提示", () => {
+  const { context, reset, status } = advancedPage('{"opacity":68}');
+  const listeners = {};
+  context.window.addEventListener = (name, handler) => { listeners[name] = handler; };
+  const state = { blocked: false, message: "正在保存配置到本机…" };
+  context.bookmarkPreferences = { status: () => state };
+  context.saveLibraryValue = () => {};
+  context.initAdvanced();
+  reset.onclick();
+  listeners["bookmark-preferences-status"]();
+  assert.equal(status.textContent, "");
+  Object.assign(state, { blocked: true, message: "本机写入失败" });
+  listeners["bookmark-preferences-status"]();
+  assert.match(status.textContent, /未能保存/);
+  assert.equal(status.title, state.message);
+  vm.runInContext("applyAdvanced({radius: 12}, false)", context);
+  assert.match(status.textContent, /未能保存/);
+  assert.equal(status.title, state.message);
 });
 
 test("滑块拖动仅预览，提交才保存，写入失败仍完整应用高级样式", () => {

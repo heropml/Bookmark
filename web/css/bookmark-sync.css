@@ -58,5 +58,4 @@
 .sync-actions button { border: 1px solid var(--stroke); border-radius: 10px; padding: 8px 18px; background: transparent; color: var(--text); }
 .sync-actions .sync-confirm { background: var(--skin-accent, var(--text)); color: var(--bg); border-color: transparent; font-weight: 650; }
 .sync-dialog button:disabled { cursor: not-allowed; opacity: .45; }
-@media (min-width: 1101px) and (max-width: 1300px) { .sync-trigger span { display: none; } }
 @media (max-width: 420px) { .sync-dialog { padding: 16px; } .sync-browser { gap: 8px; padding: 9px 8px; } .sync-browser-icon { width: 26px; height: 26px; flex-basis: 26px; } }

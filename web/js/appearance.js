@@ -193,7 +193,7 @@ function deferAppearanceSection(key) {
     if (!appearanceMenu.hidden && !matchMedia("(max-width: 1000px)").matches) {
       showAppearanceSection(key, false);
     }
-  }, 150);
+  }, 300);
 }
 
 function showAppearanceSection(key, focusTarget = true) {
@@ -201,6 +201,8 @@ function showAppearanceSection(key, focusTarget = true) {
   const previous = appearanceSection;
   const section = key ? appearancePanel.querySelector('[data-setting-panel="' + key + '"]') : null;
   appearanceSection = section ? key : null;
+  document.getElementById("advancedReset").hidden = appearanceSection !== "advanced";
+  document.getElementById("advancedStatus").hidden = appearanceSection !== "advanced";
   if (appearanceSection === "presets" && previous !== "presets") loadAppearancePresets?.();
   for (const group of appearancePanel.querySelectorAll("[data-setting-panel]")) group.hidden = group !== section;
   for (const category of appearanceCategories.querySelectorAll("[data-setting]")) {
@@ -225,8 +227,10 @@ function setAppearanceOpen(open, restoreFocus = true) {
   appearanceBtn.setAttribute("aria-expanded", String(open));
   document.body.classList.toggle("appearance-open", open);
   showAppearanceSection(null);
-  if (open) appearanceCategories.querySelector("button").focus({ preventScroll: true });
-  else if (restoreFocus) appearanceBtn.focus({ preventScroll: true });
+  if (open) {
+    appearanceMenu.scrollTop = 0;
+    appearanceCategories.querySelector("button").focus({ preventScroll: true });
+  } else if (restoreFocus) appearanceBtn.focus({ preventScroll: true });
 }
 
 function initAppearance() {
