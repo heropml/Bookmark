@@ -530,23 +530,28 @@ function startSky() {
 }
 function syncParticles() {
   const root = document.documentElement;
-  const scene = root.dataset.sky === "auto" && root.dataset.fx !== "off" && root.dataset.focus !== "on" ? weatherSceneClass(currentWeatherCode) : "";
+  const enabled = root.dataset.fx !== "off" && root.dataset.focus !== "on" && root.dataset.power !== "on";
+  const scene = root.dataset.sky === "auto" && enabled ? weatherSceneClass(currentWeatherCode) : "";
   weatherScene.hidden = !scene;
   weatherScene.dataset.weather = scene;
   weatherScene.dataset.period = weatherPeriod();
   root.dataset.weatherScene = scene;
-  const run = root.dataset.fx !== "off" && root.dataset.focus !== "on";
-  skyType = run ? skyClass(currentWeatherCode) : null;
+  skyType = enabled ? skyClass(currentWeatherCode) : null;
   if (skyType !== populatedType) {
     skyPopulate();
     populatedType = skyType;
   }
-  if (run && (skyType || starTrail.length)) {
+  const hasEffect = enabled && (skyType || starTrail.length);
+  if (hasEffect && root.dataset.idle !== "on") {
     startSky();
-  } else if (skyRunning) {
+    return;
+  }
+  if (skyRunning) {
     skyRunning = false;
     cancelAnimationFrame(skyRaf);
     skyRaf = 0;
+  }
+  if (!hasEffect) {
     starTrail.length = 0;
     fxCtx.clearRect(0, 0, innerWidth, innerHeight);
   }

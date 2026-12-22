@@ -84,6 +84,27 @@ test('八种新背景都能创建粒子并完成首帧绘制', () => {
   }
 });
 
+test('失焦时保留天气和画布，恢复焦点复用原粒子，暂停期间仍能关闭特效', () => {
+  const app = effectsFixture();
+  const data = app.root.dataset;
+  data.sky = 'auto';
+  app.run('currentWeatherCode = 63; syncParticles(); skyFrame(16); const previousDrops = skyDrops');
+  const frames = app.draws();
+  data.idle = 'on';
+  app.run('syncParticles()');
+  assert.equal(app.run('weatherScene.hidden'), false);
+  assert.equal(data.weatherScene, 'rain');
+  assert.equal(app.run('skyRaf'), 0);
+  assert.equal(app.draws(), frames);
+  data.idle = 'off';
+  assert.ok(app.run('syncParticles(); skyRunning && skyRaf && previousDrops === skyDrops'));
+  data.idle = 'on';
+  app.run('syncParticles()');
+  data.power = 'on';
+  assert.ok(app.run('syncParticles(); weatherScene.hidden && !skyRunning && !skyDrops.length'));
+  assert.ok(app.draws() > frames);
+});
+
 test('新图标动效同时具有列表预览与书签卡片动画规则', () => {
   const appearanceJs = fs.readFileSync(path.join(__dirname, '../web/js/appearance.js'), 'utf8');
   const appearanceCss = fs.readFileSync(path.join(__dirname, '../web/css/appearance.css'), 'utf8');

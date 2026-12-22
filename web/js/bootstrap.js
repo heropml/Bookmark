@@ -12,8 +12,18 @@ try {
 } catch (e) {}
 try {
   document.documentElement.dataset.focus = bookmarkStorage.getItem("bm-focus") === "on" ? "on" : "off";
+  document.documentElement.dataset.weatherVisible = bookmarkStorage.getItem("bm-weather-visible") === "off" ? "off" : "on";
   let s = bookmarkStorage.getItem("bm-skin");
   if (s === "auto") s = matchMedia("(prefers-color-scheme: light)").matches ? "snow" : "aurora";
+  try {
+    const root = document.documentElement;
+    advancedSettings = cleanAdvanced(JSON.parse(bookmarkStorage.getItem("bm-advanced") || "{}"));
+    paintAdvanced(root, advancedSettings);
+    if (advancedSettings.dayNight) {
+      root.dataset.baseSkin = root.dataset.skin;
+      s = daytimeSkin();
+    }
+  } catch (e) {} // A damaged advanced preference must not suppress the other settings.
   const i = bookmarkStorage.getItem("bm-icon");
   const l = bookmarkStorage.getItem("bm-layout");
   const m = bookmarkStorage.getItem("bm-motion");

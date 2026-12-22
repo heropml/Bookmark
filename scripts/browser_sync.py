@@ -222,3 +222,23 @@ def sync(browser: str):
         **{key: lambda key=key: sync_chromium(key) for key in WINDOWS_CHROMIUM_BROWSERS},
     }[browser]
     return action()
+
+
+def preview_source(browser: str) -> str:
+    """Read once, including the file picker. Only an explicit confirmation can install this text."""
+    if browser == "html":
+        path = pick_html()
+        if path is None:
+            raise SystemExit("bookmark HTML was not selected")
+        return path.read_text(encoding="utf-8")
+    if browser == "safari":
+        items = parse_safari(safari_bookmarks_file())
+    else:
+        if browser == "chrome":
+            _, path = chrome_bookmarks_file()
+        elif browser == "edge":
+            _, path = edge_bookmarks_file()
+        else:
+            _, path = chromium_bookmarks_file(browser)
+        items = parse_chrome(path)
+    return bookmark_store.render_bookmarks_html(items)

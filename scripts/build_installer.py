@@ -24,7 +24,8 @@ SERVICE_SCRIPTS = (
 PUBLIC_FILES = {"README.md", "LICENSE", "data/bookmarks.example.html", *SERVICE_SCRIPTS}
 REQUIRED = PUBLIC_FILES | {
     "web/index.html", "web/data.example.js", "web/js/update.js",
-    "web/js/preferences.js", "web/js/preferences-ui.js",
+    "web/js/preferences.js", "web/js/preferences-ui.js", "web/js/visits.js",
+    "web/js/pinyin.js", "web/js/organizer.js", "web/js/advanced.js", "web/js/navigation.js", "web/css/studio.css",
     "web/js/bookmark-sync.js", "web/css/bookmark-sync.css",
     "runtime/python/python.exe", "runtime/python/pythonw.exe",
     "assets/icons/bookmark.ico", "assets/icons/icon-aurora.ico",

@@ -1,4 +1,5 @@
 function initLibrary() {
+  initLibraryManagement();
   const search = document.getElementById("q");
   for (const [id, local] of [["searchAll", false], ["searchLocal", true]]) {
     document.getElementById(id).addEventListener("click", () => {
@@ -20,21 +21,26 @@ function initLibrary() {
     if (!["Escape", "Enter", "ArrowDown", "ArrowUp"].includes(event.key)) return;
     if (document.querySelector("dialog[open]") || !appearanceMenu.hidden) return;
     const input = event.target === search;
-    const links = [...document.querySelectorAll('#main a.card[href]')];
-    const current = links.indexOf(event.target);
     if (input && event.key === "Escape") {
       search.value = "";
       search.dispatchEvent(new Event("input", { bubbles: true }));
-    } else if (input && event.key === "Enter" && state.q.trim()) {
-      // Render synchronously so Enter immediately after typing never opens a stale result.
-      render();
-      document.querySelector('#main a.card[href]')?.click();
+      return;
+    }
+    // Flush pending input before resolving a target, and don't replace a focused result later.
+    if (input && searchTimer) render();
+    const navigation = typeof navigationTools !== "undefined" && navigationTools;
+    const links = navigation ? navigation.keyboardLinks()
+      : [...document.querySelectorAll('#main a.card[href]')].filter(link => !link.closest("[hidden]"));
+    const linkAt = index => navigation ? navigation.linkFor(links[index]) : links[index];
+    const current = links.indexOf(event.target);
+    if (input && event.key === "Enter" && state.q.trim()) {
+      linkAt(0)?.click();
       event.preventDefault();
     } else if ((input || current >= 0) && ["ArrowDown", "ArrowUp"].includes(event.key) && links.length) {
       event.preventDefault();
       const next = input ? (event.key === "ArrowDown" ? 0 : links.length - 1) : current + (event.key === "ArrowDown" ? 1 : -1);
       if (next < 0) search.focus();
-      else links[Math.min(next, links.length - 1)].focus();
+      else linkAt(Math.min(next, links.length - 1))?.focus();
     }
   });
   const focus = document.getElementById("focusPreset");
@@ -52,6 +58,43 @@ function initLibrary() {
     window.dispatchEvent(new Event("bm-fx"));
   });
   initBookmarkBackups();
+}
+
+function initLibraryManagement() {
+  const menu = document.getElementById("libraryManage");
+  const trigger = document.getElementById("manageTrigger");
+  const weather = document.getElementById("weatherToggle");
+  const root = document.documentElement;
+  weather.setAttribute("aria-pressed", String(root.dataset.weatherVisible !== "off"));
+  weather.addEventListener("click", () => {
+    const next = root.dataset.weatherVisible === "off" ? "on" : "off";
+    try { bookmarkStorage.setItem("bm-weather-visible", next); }
+    catch (error) {
+      setLibraryStatus("无法保存天气设置，请查看配置保存提示。");
+      return;
+    }
+    root.dataset.weatherVisible = next;
+    weather.setAttribute("aria-pressed", String(next === "on"));
+  });
+  // Return focus before opening the backup dialog so it can restore focus on close.
+  function closeMenu() {
+    menu.open = false;
+    trigger.focus({ preventScroll: true });
+  }
+  menu.addEventListener("click", event => {
+    if (event.target.closest("button")) closeMenu();
+  }, true);
+  menu.addEventListener("keydown", event => {
+    if (event.key === "Escape" && menu.open) {
+      event.preventDefault();
+      closeMenu();
+    }
+  });
+  const dismiss = event => {
+    if (menu.open && !menu.contains(event.target)) menu.open = false;
+  };
+  document.addEventListener("click", dismiss);
+  document.addEventListener("focusin", dismiss);
 }
 
 function initPinnedSort(pins) {
@@ -178,6 +221,7 @@ function initBookmarkBackups() {
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.message || "恢复失败，请检查目录写入权限。");
+      try { bookmarkStorage.removeItem("bm-new"); bookmarkStorage.removeItem("bm-space"); } catch {}
       status.textContent = `已恢复 ${result.count} 个书签，正在刷新主页。`;
       if (!await bookmarkPreferences.flush()) {
         throw new Error("书签已恢复，但配置尚未保存。请先在“配置备份”中导出当前配置，再刷新主页。");

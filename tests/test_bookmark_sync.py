@@ -195,7 +195,7 @@ class BookmarkSyncHTTPTests(TestCase):
 
     def test_opening_dialog_only_reads_supported_browsers(self):
         with urlopen(self.base + "/__bookmarks/sync", timeout=3) as response:
-            self.assertEqual(json.load(response), {"browsers": ["chrome", "edge", "brave", "qq", "html"]})
+            self.assertEqual(json.load(response), {"browsers": ["chrome", "edge", "brave", "qq", "html"], "preview": True})
             self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.sync.assert_not_called()
 

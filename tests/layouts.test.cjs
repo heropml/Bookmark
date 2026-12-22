@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function fixture({ layout = 'board', folder = '', items, pins = [], location } = {}) {
+function fixture({ layout = 'board', folder = '', items, pins = [], location, custom = {}, iconRevision } = {}) {
   const books = items || [
     ...Array.from({ length: 45 }, (_, i) => ({ title: '工具 ' + i, href: 'https://example.com/tool/' + i, host: 'example.com', path: '工具/开发/前端', group: '工具' })),
     ...Array.from({ length: 10 }, (_, i) => ({ title: '办公 ' + i, href: 'https://example.org/office/' + i, host: 'example.org', path: '公司/办公', group: '公司' }))
@@ -12,6 +12,7 @@ function fixture({ layout = 'board', folder = '', items, pins = [], location } =
   // folder: null means nothing was saved yet, so the page starts from its default category.
   const storage = new Map(folder === null ? [] : [['bm-folder', folder]]);
   storage.set('bm-pins', JSON.stringify(pins));
+  storage.set('bm-custom', JSON.stringify(custom));
   const handlers = new Map();
   const elements = new Map();
   const element = id => {
@@ -22,7 +23,8 @@ function fixture({ layout = 'board', folder = '', items, pins = [], location } =
   };
   const context = vm.createContext({
     ...(location ? { location } : {}),
-    window: { BOOKMARKS: books },
+    TextEncoder, window: { BOOKMARKS: books, BOOKMARK_PREFERENCES: { iconRevision } },
+    bookmarkPreferences: { exportDocument: () => ({ values: Object.fromEntries(storage) }) },
     document: { documentElement: { dataset: { layout, fx: 'off' } },
       body: { classList: { toggle() {} } }, getElementById: element, querySelectorAll: () => [] },
     bookmarkStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
@@ -134,7 +136,7 @@ test('看板在全部分类中展示实际书签，每组独立限制，不受�
   assert.match(app.html(), /data-board="公司"/);
   assert.match(app.html(), /data-board="工具"/);
   assert.doesNotMatch(app.html(), /id="moreBtn"/);
-  assert.equal(app.elements.get('stats').textContent, '55 / 55');
+  assert.equal(app.elements.get('libraryCount').textContent, '55 个书签');
 });
 
 test('看板加载更多只展开目标分类，最后一页按钮消失', () => {
@@ -146,6 +148,26 @@ test('看板加载更多只展开目标分类，最后一页按钮消失', () =>
   assert.equal(cardCount(app.html()), 26);
   assert.doesNotMatch(app.html(), /data-board-more="公司"/);
   assert.match(app.html(), /data-board-more="工具"/);
+});
+
+test('后排分组加载更多时先挂载第一个新增占位符，再将键盘焦点移过去', () => {
+  const app = fixture();
+  const slot = {};
+  let focused = false;
+  app.context.document.querySelectorAll = selector => selector === '[data-board]' ? [{
+    dataset: { board: '工具' },
+    querySelectorAll: query => query.includes('.card-slot') ? { 8: slot } : []
+  }] : [];
+  app.context.navigation = {
+    begin() {}, finish() {}, showSuggestions() {},
+    linkFor(target) {
+      assert.equal(target, slot);
+      return { focus() { focused = true; } };
+    }
+  };
+  app.run('navigationTools = navigation');
+  app.more('工具');
+  assert.equal(focused, true);
 });
 
 test('分类及搜索变化会重置看板展开数，搜索按多个关键词过滤', () => {
@@ -357,7 +379,7 @@ const work = (title, href, host, extra = {}) => ({ title, href, host, path: '工
 test('首次打开没有“常用”分类时显示全部书签，而不是空页面', () => {
   const app = fixture({ layout: 'classic', folder: null, items: [work('A', 'https://a.example/', 'a.example')] });
   assert.equal(app.run('state.folder'), '');
-  assert.equal(app.elements.get('stats').textContent, '1 / 1');
+  assert.equal(app.elements.get('libraryCount').textContent, '1 个书签');
   assert.doesNotMatch(app.html(), /没有找到匹配的书签/);
   const example = fixture({ layout: 'classic', folder: null, items: [{ ...work('G', 'https://g.example/', 'g.example'), path: '常用', group: '常用' }] });
   assert.equal(example.run('state.folder'), '常用', '示例数据仍默认打开“常用”');
@@ -368,7 +390,7 @@ test('同步后已不存在的旧分类回到全部，仍存在的分类保持�
   const stale = fixture({ layout: 'classic', folder: '已删除', items });
   assert.equal(stale.run('state.folder'), '');
   assert.equal(stale.storage.get('bm-folder'), '');
-  assert.equal(stale.elements.get('stats').textContent, '1 / 1');
+  assert.equal(stale.elements.get('libraryCount').textContent, '1 个书签');
   const kept = fixture({ layout: 'classic', folder: '工作', items });
   assert.equal(kept.run('state.folder'), '工作');
   assert.equal(kept.storage.get('bm-folder'), '工作');
@@ -407,6 +429,11 @@ test('本地服务打开时网站图标从本服务取，稍后重取两次，�
   assert.equal(removed, false);
   app.handlers.get('main:error')({ target: img });
   assert.equal(removed, true);
+});
+
+test('清空图标后重新打开主页继续使用新缓存地址', () => {
+  const app = fixture({ location: { protocol: 'http:', hostname: '127.0.0.1' }, iconRevision: '123456789' });
+  assert.match(app.html(), /__siteicon\?host=example.com&v=123456789"/);
 });
 
 test('图标加载成功才显示，重试等待期间保持首字母，其他图片不受影响', () => {
@@ -517,7 +544,7 @@ test('目录树选择分类后，手机聚焦可见标题按钮，桌面仍聚�
     dataset: { folder }, focus: () => focused.push(folder), closest: () => tree
   }));
   let mobile = true;
-  app.context.matchMedia = query => ({ matches: mobile && query === '(max-width: 600px)' });
+  app.context.matchMedia = query => ({ matches: mobile && query === '(max-width: 900px)' });
   app.context.document.querySelector = selector => selector === '[data-tree-menu]' ? menu : null;
   app.context.document.querySelectorAll = selector => selector === '.tree-label' ? labels : [];
   app.elements.get('nav').firstElementChild = tree;
@@ -559,6 +586,16 @@ test('默认跨分类搜索，多关键词匹配；切回当前分类和清空�
   assert.equal(app.run('state.searchLocal'), false);
   assert.equal(app.run('state.folder'), '工具');
   assert.equal(cardCount(app.html()), 36);
+});
+
+test('过长网址不能通过置顶或批量标签写入无效配置', () => {
+  const app = fixture();
+  const href = 'https://example.org/' + 'x'.repeat(8192);
+  app.context.href = href;
+  assert.throws(() => app.run('saveLibraryValue("bm-pins", [href])'), /过长/);
+  assert.throws(() => app.run('saveCustomMap(new Map([[href, {tags:"示例"}]]))'), /过长/);
+  assert.equal(app.storage.get('bm-pins'), '[]');
+  assert.equal(app.storage.get('bm-custom'), '{}');
 });
 
 test('置顶独立于分类，保存后可取消，搜索时收起置顶区', () => {
@@ -666,4 +703,128 @@ test('只有切换分类或布局时卡片播放入场动画，搜索和加载�
   assert.deepEqual(entering(), ['on', 'on']);
   const css = fs.readFileSync(path.join(__dirname, '../web/css/bookmarks.css'), 'utf8');
   assert.match(css, /:is\(#main, #pinnedGrid\)\[data-enter="off"\] \.card \{ animation: none; \}/);
+});
+
+test('跨分类搜索先排精确标题和域名，再排标题前缀、包含与路径；同分保持导入顺序', () => {
+  const items = [
+    ['手册', 'a.test', 'Git.io'],
+    ['查 Git.io', 'b.test', '工作'],
+    ['Git.io Docs', 'c.test', '文档'],
+    ['主页', 'git.io', '工作'],
+    ['Git.io 帮助', 'd.test', '文档'],
+    ['Git.io', 'e.test', '收藏']
+  ].map(([title, host, group]) => ({ title, host, group, path: group, href: 'https://' + host }));
+  for (const layout of ['classic', 'table', 'tree', 'split', 'tiles']) {
+    const app = fixture({ layout, items, folder: '工作' });
+    const original = app.html();
+    app.search('  GIT.io  ');
+    assert.deepEqual([...app.html().matchAll(/data-key="https:\/\/([^"]+)"/g)].map(m => m[1]),
+      ['e.test', 'git.io', 'c.test', 'd.test', 'b.test', 'a.test'], layout);
+    app.run('state.searchLocal = true; render()');
+    assert.equal(cardCount(app.html()), 2);
+    assert.ok(app.html().indexOf('data-key="https://git.io"') < app.html().indexOf('data-key="https://b.test"'));
+    app.search('');
+    assert.equal(app.html(), original);
+  }
+});
+
+test('搜索先排序再分页，保留分组布局和分类顺序设置', () => {
+  const items = Array.from({ length: 44 }, (_, i) => ({
+    title: i === 43 ? '开发' : '开发资源' + i, host: 'example.com', href: 'https://example.com/' + i,
+    group: i < 36 ? '甲' : '乙', path: i < 36 ? '甲' : '乙'
+  }));
+  for (const layout of ['classic', 'board', 'accordion', 'shelves', 'index', 'text', 'waterfall']) {
+    const app = fixture({ layout, items });
+    app.run('categoryPreferences.set("", {order: ["甲", "乙"]})');
+    app.search('开发');
+    assert.equal(app.html().match(/data-key="([^"]+)"/)[1], items[43].href, layout);
+    if (layout === 'classic') {
+      assert.equal(cardCount(app.html()), 36);
+      assert.match(app.html(), /<span class="tag">乙<\/span>/);
+    } else {
+      assert.equal(cardCount(app.html()), 16);
+      assert.match(app.html(), /data-board-more="甲"/);
+    }
+    app.search('');
+    assert.equal(app.run('orderedCategories(["甲","乙"]).join()'), '甲,乙');
+  }
+});
+
+test('单个同名分区只显示一次标题，切换和退出搜索后恢复分类名', () => {
+  const app = fixture({ layout: 'classic', folder: '公司/办公' });
+  assert.equal(app.elements.get('libraryTitle').textContent, '公司 › 办公');
+  assert.doesNotMatch(app.html(), /<h2/);
+  app.search('办公');
+  assert.equal(app.elements.get('libraryTitle').textContent, '搜索结果');
+  app.search('');
+  assert.equal(app.elements.get('libraryTitle').textContent, '公司 › 办公');
+});
+
+test('搜索关键词按字面匹配，标题和域名高亮保留大小写并转义特殊字符', () => {
+  const app = fixture({ layout: 'classic', folder: '开发', items: [
+    { title: '<测试> C++ & [Git]', host: 'git.test', href: 'https://git.test/', group: '开发', path: '开发' }
+  ] });
+  app.search('c++ [git] git.test <测试>');
+  assert.match(app.html(), /<mark>&lt;测试&gt;<\/mark> <mark>C\+\+<\/mark> &amp; <mark>\[Git\]<\/mark>/);
+  assert.match(app.html(), /<p><mark>git\.test<\/mark><\/p>/);
+  assert.doesNotMatch(app.html(), /<测试>/);
+  app.search('');
+  assert.doesNotMatch(app.html(), /<mark>/);
+});
+
+test('名称、图标和备注随网址应用，原名称、备注可搜，置顶与访问记录共用显示名', () => {
+  const href = 'https://example.com/tool/0';
+  const app = fixture({ layout: 'classic', folder: '工具', pins: [href] });
+  app.run('saveBookmarkCustom(ITEMS[0].href, { title: "资料 <A>", symbol: "📚", note: "语言参考 & 速查" }); render()');
+  for (const html of [app.html(), app.elements.get('pinnedGrid').innerHTML]) {
+    assert.match(html, /资料 &lt;A&gt;/);
+    assert.match(html, /语言参考 &amp; 速查/);
+    assert.match(html, /<span>📚<\/span>/);
+    assert.doesNotMatch(html, /资料 <A>/);
+  }
+  assert.equal(app.run('itemsByUrl.get(ITEMS[0].href).title'), '资料 <A>');
+  assert.equal(app.context.window.BOOKMARKS[0].title, '工具 0');
+  app.search('语言参考');
+  assert.equal(cardCount(app.html()), 1);
+  assert.match(app.html(), /<mark>语言参考<\/mark>/);
+  app.search('工具 0');
+  assert.ok(app.html().includes('资料 &lt;A&gt;'));
+  const custom = JSON.parse(app.storage.get('bm-custom'));
+  const next = fixture({ layout: 'classic', folder: '新分类', custom,
+    items: [{ href, title: '同步后的名称', host: 'example.com', path: '新分类', group: '新分类' }] });
+  assert.match(next.html(), /资料 &lt;A&gt;/);
+  next.run('saveBookmarkCustom(ITEMS[0].href, {}); render()');
+  assert.match(next.html(), /同步后的名称/);
+  assert.doesNotMatch(next.html(), /语言参考/);
+  assert.deepEqual(JSON.parse(next.storage.get('bm-custom')), {});
+});
+
+test('同一地址的多条书签共享设置，恢复时分别显示各自原名，失败不提前改卡片', () => {
+  const items = ['甲', '乙'].map(name => ({ title: name, href: 'https://same.test', host: 'same.test', path: name, group: name }));
+  const app = fixture({ items });
+  app.run('saveBookmarkCustom(ITEMS[0].href, {title:"共享"})');
+  assert.equal(app.run('ITEMS.map(x => x.title).join()'), '共享,共享');
+  app.run('saveBookmarkCustom(ITEMS[0].href, {})');
+  assert.equal(app.run('ITEMS.map(x => x.title).join()'), '甲,乙');
+  app.context.bookmarkStorage.setItem = () => { throw Error('存储失败'); };
+  assert.throws(() => app.run('saveBookmarkCustom(ITEMS[0].href, {title:"自定义"})'), /存储失败/);
+  assert.equal(app.run('ITEMS[0].title'), '甲');
+});
+
+test('无效本地图标不会变成第三方图片请求，也不会覆盖损坏的配置', () => {
+  const href = 'https://example.com/tool/0';
+  const app = fixture({ folder: '工具', custom: { [href]: { image: 'https://other.test/icon.png' } } });
+  assert.doesNotMatch(app.html(), /other.test/);
+  assert.throws(() => app.run('saveBookmarkCustom(ITEMS[0].href, {})'), /无法完整读取/);
+});
+
+test('图片图标随配置恢复，超过配置总量时保留上次设置', () => {
+  const href = 'https://example.com/tool/0';
+  const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  const app = fixture({ folder: '工具', custom: { [href]: { image } } });
+  assert.ok(app.html().includes('class="custom-icon" src="' + image + '"'));
+  app.storage.set('bm-pins', 'a'.repeat(512 * 1024));
+  assert.throws(() => app.run('saveBookmarkCustom(ITEMS[0].href, {title:"新名称"})'), /512 KB/);
+  assert.equal(app.run('ITEMS[0].image'), image);
+  assert.equal(JSON.parse(app.storage.get('bm-custom'))[href].image, image);
 });

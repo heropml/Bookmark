@@ -160,9 +160,11 @@ class MacOSDistributionTests(TestCase):
             (runtime / "data/preferences.json").write_text("private preferences", encoding="utf-8")
             (runtime / "data/.preferences-backups").mkdir()
             (runtime / "data/.preferences-backups/old.json").write_text("private backup", encoding="utf-8")
+            (runtime / "data/.bookmark-backups").mkdir()
+            (runtime / "data/.bookmark-backups/old.html").write_text("saved links", encoding="utf-8")
             (runtime / macos_app.BUNDLE_MANIFEST).write_text(
                 json.dumps(["../escape.txt", "data/bookmarks.html", "web/../../escape.txt", 7,
-                            "data/preferences.json", "data/.preferences-backups/old.json"]),
+                            "data/preferences.json", "data/.preferences-backups/old.json", "data/.bookmark-backups/old.html"]),
                 encoding="utf-8")
             outside = root / "escape.txt"
             outside.write_text("must survive", encoding="utf-8")
@@ -172,6 +174,7 @@ class MacOSDistributionTests(TestCase):
             self.assertTrue((runtime / "data/bookmarks.html").is_file())
             self.assertEqual((runtime / "data/preferences.json").read_text(), "private preferences")
             self.assertEqual((runtime / "data/.preferences-backups/old.json").read_text(), "private backup")
+            self.assertEqual((runtime / "data/.bookmark-backups/old.html").read_text(), "saved links")
 
     def test_packaged_icons_are_read_from_the_user_directory_not_the_app_bundle(self):
         with tempfile.TemporaryDirectory() as folder:

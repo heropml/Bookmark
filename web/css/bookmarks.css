@@ -5,6 +5,7 @@
   padding: 8px 20px 40px;
 }
 .nav-cols {
+  align-self: start;
   display: flex;
   gap: 8px;
   align-items: start;
@@ -120,8 +121,7 @@
 main { min-width: 0; padding-top: 0; }
 .section {
   margin: 0 8px 28px;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 320px;
+  /* The virtual grid reserves row heights. A second estimated height here resets paging scroll. */
 }
 .section + .section { margin-top: 28px; }
 .section h2 {
@@ -146,8 +146,8 @@ main { min-width: 0; padding-top: 0; }
   display: flex;
   min-width: 0;
   gap: var(--bookmark-card-gap, 12px);
-  align-items: flex-start;
-  min-height: var(--bookmark-card-height, 88px);
+  align-items: center;
+  min-height: var(--bookmark-card-height, 80px);
   padding: var(--bookmark-card-padding, 14px);
   text-decoration: none;
   color: inherit;
@@ -305,6 +305,8 @@ html[data-icon="logo"] .card:hover .ico img {
 .card p { margin: 0; overflow: hidden; color: var(--muted); font-size: var(--bookmark-card-host, 12px); white-space: nowrap; text-overflow: ellipsis; }
 .meta { margin-top: var(--bookmark-card-meta-margin, 8px); display: flex; gap: var(--bookmark-card-meta-gap, 6px); flex-wrap: wrap; }
 .tag {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--bookmark-card-tag, 11px);
   color: var(--muted);
   border: 1px solid var(--stroke);
@@ -328,3 +330,14 @@ html[data-card-density="60"]:is([data-layout="classic"], [data-layout="compact"]
 html[data-card-density="60"]:is([data-layout="classic"], [data-layout="compact"], [data-layout="tabs"], [data-layout="tree"], [data-layout="accordion"]) .card p,
 html[data-card-density="60"]:is([data-layout="classic"], [data-layout="compact"], [data-layout="tabs"], [data-layout="tree"], [data-layout="accordion"]) .card .meta,
 html[data-card-density="60"]:is([data-layout="classic"], [data-layout="compact"], [data-layout="tabs"], [data-layout="tree"], [data-layout="accordion"]) .card-peek { display: none; }
+
+.card mark {
+  color: var(--text);
+  background: color-mix(in srgb, var(--skin-accent, var(--text)) 22%, transparent);
+  border-radius: 3px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bookmark-note { display: block; margin-top: 5px; padding-right: 18px; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+html:is([data-layout="icons"], [data-layout="tiles"], [data-layout="start"], [data-layout="text"], [data-layout="table"], [data-layout="index"], [data-card-density="60"]) .bookmark-note { display: none; }
+@media (max-width: 600px) { #pinnedGrid .bookmark-note { display: none; } }

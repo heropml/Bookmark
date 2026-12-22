@@ -2,11 +2,23 @@
 .bookmark-content { min-width: 0; }
 .library-toolbar, .library-heading, .shelf-heading { display: flex; align-items: center; gap: 12px; }
 .library-toolbar { justify-content: space-between; flex-wrap: wrap; margin: 0 8px 18px; min-height: 38px; }
-.library-heading h1 { margin: 0; font-size: 16px; font-weight: 650; }
+.library-heading { min-width: 0; flex: 1 1 140px; }
+.library-heading > span { white-space: nowrap; }
+.library-heading h1 { margin: 0; overflow-wrap: anywhere; font-size: 20px; font-weight: 650; }
 .library-heading > span, .shelf-heading > span { font-size: 12px; color: var(--muted); }
-.search-scope { display: flex; padding: 3px; gap: 3px; border: 1px solid var(--stroke); border-radius: 10px; background: var(--glass); }
+.library-manage { margin-left: auto; position: relative; z-index: 5; }
+.library-manage summary { list-style: none; display: flex; align-items: center; gap: 9px; cursor: pointer; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--muted); }
+.library-manage summary::-webkit-details-marker { display: none; }
+.library-manage summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.library-manage[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.manage-actions { position: absolute; right: 0; top: calc(100% + 5px); width: 160px; padding: 6px; background: var(--bg); border: 1px solid var(--stroke); border-radius: 12px; box-shadow: 0 12px 36px #0003; }
+.manage-actions button { width: 100%; padding: 10px 12px; border: 0; background: transparent; border-radius: 7px; text-align: left; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.manage-actions button[aria-pressed="true"]::after { content: "✓"; float: right; }
+.library-manage summary:hover, .library-manage[open] summary, .manage-actions button:enabled:hover { background: var(--glass); color: var(--text); }
+.library-manage :focus-visible { outline: 2px solid var(--skin-accent, currentColor); }
+.search-scope { max-width: 100%; display: flex; padding: 3px; gap: 3px; border: 1px solid var(--stroke); border-radius: 10px; background: var(--glass); }
 .search-scope[hidden], .pinned-shelf[hidden], .backup-confirm-panel[hidden] { display: none; }
-.search-scope button { border: 0; padding: 6px 11px; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.search-scope button { overflow-wrap: anywhere; border: 0; padding: 6px 11px; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .search-scope button[aria-pressed="true"] { color: var(--text); background: var(--glow); }
 .search-scope button:disabled { opacity: .4; cursor: default; }
 .pinned-shelf { margin: 0 8px 24px; padding-bottom: 22px; border-bottom: 1px solid var(--stroke); }
@@ -28,6 +40,9 @@
 .bookmark-pin[aria-pressed="true"] { opacity: 1; color: var(--skin-accent, #7dd3fc); }
 .bookmark-pin[aria-pressed="true"] svg { fill: currentColor; }
 .bookmark-item:hover .bookmark-pin, .bookmark-pin:focus-visible { opacity: 1; background: var(--glass); }
+@media (hover: hover) and (pointer: fine) {
+  .bookmark-item:not(:hover, :focus-within) .bookmark-pin[aria-pressed="false"] { opacity: 0; }
+}
 .library-button { padding: 7px 12px; border: 1px solid var(--stroke); border-radius: 8px; background: var(--glass); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
 .bookmark-pin:focus-visible, .library-button:focus-visible, .search-scope button:focus-visible, .focus-preset:focus-visible, .card:focus-visible { outline: 2px solid var(--skin-accent, #7dd3fc); outline-offset: 2px; }
 .empty strong { color: var(--text); font-size: 16px; }
@@ -62,18 +77,28 @@ html[data-focus="on"] .card:hover { border-color: var(--skin-accent, #7dd3fc); }
   html:not([data-layout="start"]) .search { grid-column: 1 / -1; grid-row: 2; max-width: none; }
 }
 @media (min-width: 601px) and (max-width: 1000px) {
-  html:not([data-layout="start"]) header { grid-template-columns: minmax(0, 1fr); }
-  html:not([data-layout="start"]) .hello { justify-self: center; }
-  html:not([data-layout="start"]) .tools { justify-content: center; }
-  html:not([data-layout="start"]) .search { grid-row: 3; }
+  html:not([data-layout="start"]) header { gap: 14px; padding: 18px 20px 10px; --header-control-height: 44px; }
+  html:not([data-layout="start"]) .hello { justify-self: start; gap: 10px; flex-wrap: nowrap; }
+  html:not([data-layout="start"]) .tools .stat { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; }
+  html:not([data-layout="start"]) .tools span { display: none; }
+  html:not([data-layout="start"]) .calendar-label { display: none; }
+  html:not([data-layout="start"]) .calendar-dates { border: 0; padding: 0; font-size: 12px; }
+  html:not([data-layout="start"]) .calendar-solar { font-size: 13px; }
+  html:not([data-layout="start"]) .hello .time { font-size: 30px; }
+  html:not([data-layout="start"]) .weather-row { max-width: 150px; padding-left: 8px; }
 }
 @media (max-width: 600px) {
   .pinned-shelf { margin-inline: 0; }
+  .search-scope { order: 1; }
+  .library-heading h1 { font-size: 17px; }
   .library-toolbar { margin-inline: 0; gap: 8px; }
   .shelf-heading > span { display: none; }
   html:not([data-layout="start"]) .focus-preset span { display: none; }
   .bookmark-pin { opacity: .8; width: 32px; height: 32px; top: 1px; right: 1px; }
   .bookmark-item .card h3, .bookmark-item .card p { padding-right: 20px; }
+  html[data-layout="classic"] #main .bookmark-item .card { padding-inline: 10px; gap: 8px; }
+  html[data-layout="classic"] #main .ico { width: 34px; height: 34px; flex-basis: 34px; }
+  html[data-layout="classic"] #main .card h3 { font-size: min(13px, var(--bookmark-card-title)); }
   .backup-row { padding: 10px; gap: 8px; }
   /* Pins become one sideways row of icon tiles, so they never push the folder's bookmarks off screen. */
   .pinned-shelf { margin-bottom: 16px; padding-bottom: 14px; }
@@ -87,3 +112,53 @@ html[data-focus="on"] .card:hover { border-color: var(--skin-accent, #7dd3fc); }
   #pinnedGrid .bookmark-pin { width: 22px; height: 22px; top: 0; right: 0; }
   #pinnedGrid .bookmark-pin svg { width: 12px; height: 12px; }
 }
+
+/* Visit history never takes a row away from the bookmark grid. */
+.visits-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.visits-open:hover { background: var(--glass); color: var(--text); }
+.visits-open:focus-visible, .visits-dialog :focus-visible { outline: 2px solid var(--skin-accent, currentColor); outline-offset: 1px; }
+.visits-dialog { width: min(520px, calc(100vw - 24px)); }
+.visits-dialog[open] { display: flex; flex-direction: column; }
+.visits-controls, .visits-controls label, #visitsList li, #visitsList a { display: flex; align-items: center; }
+.visits-controls { justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.visits-controls label { gap: 6px; font-size: 13px; cursor: pointer; }
+.visits-controls input { margin: 0; width: 16px; height: 16px; accent-color: var(--skin-accent); }
+.visits-dialog .search-scope button { font-size: 13px; }
+#visitsStatus { margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+#visitsStatus:empty, #visitsList:empty { display: none; }
+#visitsList { margin: 14px 0 0; padding: 3px; list-style: none; overflow-y: auto; max-height: 50dvh; overscroll-behavior: contain; scrollbar-width: thin; }
+#visitsList li + li { border-top: 1px solid var(--stroke); }
+#visitsList a { gap: 12px; min-width: 0; flex: 1; color: inherit; text-decoration: none; padding: 10px 8px; border-radius: 9px; }
+#visitsList a:hover, #visitsList button:hover, .visits-footer button:hover { background: var(--glass); color: var(--text); }
+.visit-icon { flex: 0 0 34px; height: 34px; display: grid; place-items: center; background: hsla(var(--h), 70%, 56%, .17); font-weight: 650; border-radius: 10px; }
+.visit-site { min-width: 0; flex: 1; }
+.visit-site strong { display: block; font-size: 14px; font-weight: 600; }
+.visit-site strong, .visit-site small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visit-info { flex: none; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+#visitsList small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+#visitsList button, .visits-footer button { border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
+#visitsList button { flex: 0 0 36px; height: 36px; font-size: 20px; }
+.visits-footer { border-top: 1px solid var(--stroke); padding-top: 10px; text-align: right; margin-top: 12px; font-size: 13px; }
+.visits-footer button { padding: 8px; }
+#visitsDelete { color: var(--text); background: var(--glow); }
+@media (max-width: 600px) {
+  .visits-open span { display: none; }
+  .visits-dialog { padding: 14px; }
+  #visitsList a { gap: 8px; padding-inline: 2px; }
+  .visit-icon { flex-basis: 28px; height: 28px; }
+  #visitsConfirm span { display: block; }
+}
+
+.visit-icon img { width: 75%; height: 75%; object-fit: contain; }

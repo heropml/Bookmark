@@ -1,12 +1,19 @@
 // 模块已按依赖顺序加载；事件绑定和启动操作统一在这里执行。
 initPreferences();
+initOrganizer();
+initNavigation();
 initBookmarks();
 initLibrary();
 initCategoryArrangement();
-initBookmarkMenu();
+const recordVisit = initBookmarkVisits(() => {
+  if (state.q.trim()) render();
+});
+initBookmarkMenu(recordVisit, initBookmarkEditor());
 initWindowState();
 initPointerEffects();
 initAppearance();
+initAdvanced();
+initWallpaper();
 initLayoutDensity();
 initSearchShortcuts();
 initWeatherControls();

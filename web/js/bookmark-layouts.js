@@ -4,7 +4,7 @@ const boardLimits = new Map();
 const treeExpanded = new Set();
 const accordionCollapsed = new Set();
 let layoutFolder = null;
-// Phones show the directory tree folded to its caption until it is opened.
+// Narrow windows show the directory tree folded to its caption until it is opened.
 let treeMenuOpen = false;
 let layoutQuery = null;
 
@@ -170,7 +170,8 @@ function handleLayoutClick(event) {
   render();
   const column = [...document.querySelectorAll("[data-board]")].find(el => el.dataset.board === name);
   // Continue keyboard reading at the first newly revealed bookmark.
-  const next = column?.querySelectorAll("a.card")[before];
+  const target = column?.querySelectorAll("a.card, .card-slot")[before];
+  const next = navigationTools ? navigationTools.linkFor(target) : target;
   if (next) {
     next.focus({ preventScroll: true });
     if (document.documentElement.dataset.layout === "shelves") next.scrollIntoView({ block: "nearest", inline: "nearest" });

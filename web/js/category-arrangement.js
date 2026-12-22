@@ -70,7 +70,8 @@ function prepareCategoryArrangement(names) {
   if (button) {
     button.hidden = layout === "table" || (!searching && names.length < 2);
     button.disabled = searching;
-    button.textContent = categoryArrangementActive ? "完成整理" : "整理分类";
+    document.getElementById("categoryDone").hidden = !categoryArrangementActive;
+    document.getElementById("libraryManage").hidden = categoryArrangementActive;
     button.title = searching ? "清空搜索后整理分类" : "调整当前分类中的区块顺序";
     button.setAttribute("aria-pressed", String(categoryArrangementActive));
   }
@@ -153,7 +154,7 @@ function resetCategoryOrder() {
   delete next.order;
   if (!saveCategoryPreference(next)) return false;
   render();
-  document.getElementById("categoryArrangeBtn")?.focus();
+  document.getElementById("categoryDone").focus();
   setLibraryStatus("已恢复当前分类的默认顺序", true);
   return true;
 }
@@ -186,12 +187,16 @@ function initCategoryArrangement() {
   categoryArrangePanel = document.createElement("div");
   categoryArrangePanel.className = "category-arrange-panel";
   categoryArrangePanel.hidden = true;
-  button.parentElement.appendChild(categoryArrangePanel);
-  button.addEventListener("click", () => {
+  document.getElementById("libraryToolbar").appendChild(categoryArrangePanel);
+  const done = document.getElementById("categoryDone");
+  function toggleArrangement() {
     if (state.q.trim() || document.documentElement.dataset.layout === "table" || categoryOriginalOrder.length < 2) return;
     categoryArrangementActive = !categoryArrangementActive;
     render();
-  });
+    (categoryArrangementActive ? done : document.getElementById("manageTrigger")).focus();
+  }
+  button.addEventListener("click", toggleArrangement);
+  done.addEventListener("click", toggleArrangement);
   categoryArrangePanel.addEventListener("click", event => {
     if (!canArrangeCategories()) return;
     if (event.target.closest("[data-category-reset]")) { resetCategoryOrder(); return; }

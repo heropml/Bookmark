@@ -13,3 +13,22 @@ function fetchJson(url, ms) {
     return r.json();
   }).finally(() => clearTimeout(timer));
 }
+
+// Re-encode local files at display resolution. No original filename or metadata is stored.
+async function localImageCanvas(file, longestSide) {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw Error("请选择 PNG、JPEG 或 WebP 图片。");
+  if (file.size > 20 * 1024 * 1024) throw Error("图片超过 20 MB，请选择较小的图片。");
+  let image;
+  try { image = await createImageBitmap(file); }
+  catch { throw Error("无法读取图片，请换一张图片。"); }
+  try {
+    const ratio = Math.min(1, longestSide / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * ratio));
+    canvas.height = Math.max(1, Math.round(image.height * ratio));
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally { image.close(); }
+}

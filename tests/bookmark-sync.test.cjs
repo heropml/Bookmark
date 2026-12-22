@@ -15,6 +15,7 @@ function fixture({ navigator = { userAgent: 'Chrome/140.0 Safari/537.36' }, loca
     if (!elements.has(id)) elements.set(id, {
       id, disabled: false, open: false, textContent: '', dataset: {},
       addEventListener(type, callback) { listeners.set(id + ':' + type, callback); },
+      scrollIntoView() {}, append(...items) { this.children.push(...items); },
       focus() {}, showModal() { this.open = true; },
       children: [], replaceChildren(...nodes) { this.children = nodes; },
       close() { this.open = false; listeners.get(id + ':close')?.(); }
@@ -37,7 +38,7 @@ function fixture({ navigator = { userAgent: 'Chrome/140.0 Safari/537.36' }, loca
     return response(options.method === 'POST' ? { ok: true, count: 3 } : { browsers: ['chrome', 'edge'] });
   };
   const context = vm.createContext({
-    navigator, document: { getElementById: element, createElement: tag => ({ tag }) },
+    navigator, document: { getElementById: element, createElement: tag => ({ tag, append() {}, addEventListener() {} }) },
     setAppearanceOpen(open) { element('appearanceMenu').hidden = !open; },
     bookmarkStorage: { setItem(key, value) { storage.set(key, value); } },
     bookmarkPreferences: { flush },
@@ -424,4 +425,26 @@ test('同步帮助的重启入口也须确认，取消后保留同步弹框和�
   assert.equal(app.elements.get('bookmarkSyncStatus').textContent, '需要重新授权');
   assert.equal(app.requests.filter(r => r.url === '/__bookmarks/restart').length, 0);
   assert.equal(app.reloads, 0);
+});
+
+test('支持预览时先查看差异，确认提交同一快照并记录新增网址', async () => {
+  const href = 'https://example.org/';
+  const app = fixture({ route(url) {
+    if (url.endsWith('/preview')) return response({
+      ok: true, count: 1, dropped: 0, token: 'snapshot', changes: { added: [{href}], removed: [], moved: [], renamed: [] }
+    });
+    return response({ ok: true, browsers: ['chrome'], preview: true, count: 1 });
+  } });
+  await app.open();
+  assert.equal(app.elements.get('bookmarkSyncConfirm').textContent, '预览变化');
+  await app.submit();
+  assert.equal(app.requests.at(-1).url, '/__bookmarks/preview');
+  assert.equal(app.reloads, 0);
+  assert.equal(app.storage.has('bm-new'), false);
+  assert.equal(app.elements.get('bookmarkSyncConfirm').textContent, '确认同步');
+  await app.submit();
+  assert.equal(app.requests.at(-1).url, '/__bookmarks/sync');
+  assert.equal(JSON.parse(app.requests.at(-1).options.body).token, 'snapshot');
+  assert.deepEqual(JSON.parse(app.storage.get('bm-new')).urls, [href]);
+  assert.equal(app.reloads, 1);
 });

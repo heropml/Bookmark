@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import ipaddress
 import os
 import re
+import socket
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 import settings
 
@@ -29,7 +32,7 @@ SITE_ICON_HOST_RE = re.compile(r"(?:[a-z0-9-]{1,63}\.)+[a-z0-9-]{1,63}(?::\d{1,5
 # requests, so none may hold one for long: a lookup still running after this many seconds goes on
 # in the background, and the card keeps its letter until the next load.
 SITE_ICON_WAIT_SECONDS = 2
-# Only this many requests wait at a time; the rest answer at once, leaving connections free.
+# Only this many requests can wait for the full timeout. The rest get a short grace period.
 SITE_ICON_WAITERS = threading.BoundedSemaphore(2)
 # Where the icon services cannot be reached (blocked networks, offline), stop asking for a while
 # instead of starting lookups that can only time out. One slow site is not a blocked network:
@@ -179,8 +182,98 @@ def site_icon(host: str) -> Path | None:
             lookup.join(SITE_ICON_WAIT_SECONDS)
         finally:
             SITE_ICON_WAITERS.release()
+    else:
+        # A burst of visible cards may finish writing their icons almost together. Give those
+        # writes a brief chance to finish without tying up connections for a network timeout.
+        lookup.join(min(0.025, SITE_ICON_WAIT_SECONDS))
     if _recent(icon, SITE_ICON_REFRESH_SECONDS):
         return icon
     if _recent(miss, SITE_ICON_MISS_SECONDS):
         return None
     raise OSError("icon not ready yet")
+
+
+def cache_revision():
+    """Browsers can keep a successful icon response for a day, even across service restarts."""
+    try:
+        return str((SITE_ICON_DIR / ".revision").stat().st_mtime_ns)
+    except OSError:
+        return ""
+
+
+def manage_cache(clear=False):
+    """Only touch files named by the icon cache, never other data in this directory."""
+    global SITE_ICON_FAILURES, SITE_ICON_PAUSED_UNTIL
+    count = size = 0
+    if SITE_ICON_DIR.is_dir():
+        for path in SITE_ICON_DIR.iterdir():
+            if not re.fullmatch(r"[0-9a-f]{40}(?:\.miss)?", path.name) or path.is_symlink():
+                continue
+            try:
+                if clear:
+                    path.unlink(missing_ok=True)
+                else:
+                    size += path.stat().st_size
+                    count += 1
+            except FileNotFoundError:
+                continue
+    if clear:
+        SITE_ICON_DIR.mkdir(parents=True, exist_ok=True)
+        with SITE_ICON_LOCK:
+            SITE_ICON_FAILURES = 0
+            SITE_ICON_PAUSED_UNTIL = 0.0
+            (SITE_ICON_DIR / ".revision").touch()
+    return {"count": count, "bytes": size}
+
+
+def check_bookmark(href):
+    """One credential-free HEAD to a saved public page. Never follow redirects or send cookies."""
+    try:
+        url = urlsplit(href)
+        if (url.scheme not in ("https", "http") or not url.hostname or url.username is not None
+                or url.port not in (None, 443 if url.scheme == "https" else 80)
+                or any(c in href for c in "\r\n\\\0")):
+            return "已跳过"
+        cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+        connection = cls(url.hostname.encode("idna").decode(), timeout=6)
+        addresses = socket.getaddrinfo(connection.host, connection.port, type=socket.SOCK_STREAM)
+        for address in addresses:
+            ip = ipaddress.ip_address(address[4][0])
+            if not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "ipv4_mapped", None):
+                return "已跳过"
+        # Keep Host and TLS tied to the hostname, but dial only the validated IPs.
+        # Share one connection budget so an unreachable IPv6 route leaves time for IPv4.
+        ips = list(dict.fromkeys(address[4][0] for address in addresses))
+
+        def connect(addr, timeout, source):
+            deadline = time.monotonic() + timeout
+            for index, ip in enumerate(ips):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    sock = socket.create_connection((ip, addr[1]), remaining / (len(ips) - index), source)
+                except OSError:
+                    continue
+                sock.settimeout(timeout)
+                return sock
+            raise OSError("No reachable address")
+
+        connection._create_connection = connect
+        target = quote(url.path or "/", safe="/%:@!$&'()*+,;=-._~")
+        if url.query:
+            target += "?" + quote(url.query, safe="/%:@!$&'()*+,;=-._~?")
+        try:
+            connection.request("HEAD", target, headers={"Connection": "close"})
+            status = connection.getresponse().status
+        finally:
+            connection.close()
+        if 200 <= status < 300:
+            return "正常"
+        if 300 <= status < 400:
+            return f"重定向 {status}"
+        if status in (404, 410):
+            return f"疑似失效 {status}"
+        return f"需核实 {status}"
+    except (ValueError, IndexError, OSError, http.client.HTTPException):
+        return "连接失败"

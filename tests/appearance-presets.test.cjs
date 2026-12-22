@@ -306,3 +306,14 @@ test('同名的重复方案只保留第一份，删除后不会再出现', () =>
   app.open();
   assert.equal(app.list.children[0].className, 'appearance-presets-empty');
 });
+
+test('窄屏外观菜单保持可点击，鼠标经过时不提前切到子面板', () => {
+  const app = fixture();
+  const categories = app.elements.get('appearanceCategories');
+  app.run('matchMedia("(max-width: 1000px)").matches = true; setAppearanceOpen(true)');
+  categories.fire('pointerover', { target: app.trigger, pointerType: 'mouse', relatedTarget: null });
+  assert.equal(app.elements.get('appearancePanel').hidden, true);
+  categories.fire('click', { target: app.trigger });
+  assert.equal(app.elements.get('appearancePanel').hidden, false);
+  assert.equal(app.activeElement(), app.input);
+});

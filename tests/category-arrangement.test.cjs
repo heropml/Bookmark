@@ -21,7 +21,6 @@ function fixture({ layout = 'board', folder = '', items = [...books('A', 40), ..
     });
     return elements.get(id);
   };
-  element('categoryArrangeBtn').parentElement = element('toolbar');
   const context = vm.createContext({ window: { BOOKMARKS: items },
     document: { documentElement: { dataset: { layout, fx: 'off' } }, body: { classList: { toggle() {} } },
       getElementById: element, querySelectorAll: () => [], createElement: () => element('created-' + nextElement++) },
@@ -67,7 +66,7 @@ function directionElements(app, computedStyle) {
     return block;
   });
   const hint = { textContent: '' };
-  app.elements.get('toolbar').child.querySelector = selector => selector === '.category-arrange-hint' ? hint : null;
+  app.elements.get('libraryToolbar').child.querySelector = selector => selector === '.category-arrange-hint' ? hint : null;
   app.context.document.querySelectorAll = selector => {
     if (selector === '#main [data-category-block]' || selector === '[data-category-block]') return blocks;
     if (selector === '[data-category-drag]') return blocks.map(block => block.handle);
@@ -252,7 +251,7 @@ test('看板列宽独立保存并跟随当前分类，设置失败不改变当�
   panelClick(widthEvent('small'));
   assert.equal(app.context.document.documentElement.dataset.categoryWidth, 'small');
   assert.deepEqual(app.saved()[''], { width: 'small' });
-  assert.match(app.elements.get('toolbar').child.innerHTML, /data-category-width="small" aria-pressed="true"/);
+  assert.match(app.elements.get('libraryToolbar').child.innerHTML, /data-category-width="small" aria-pressed="true"/);
   app.context.bookmarkStorage.setItem = () => { throw new Error('denied'); };
   panelClick(widthEvent('large'));
   assert.equal(app.context.document.documentElement.dataset.categoryWidth, 'small');
@@ -365,4 +364,14 @@ test('拖动过程中被拖分类保持半透明，放下后才恢复', () => {
   app.handlers.get('main:dragend')();
   assert.equal(source.classes.has('category-is-dragging'), false);
   assert.equal(target.classes.has('category-drop-after'), false);
+});
+
+test('通过管理菜单进入整理后显示独立完成按钮，完成时恢复菜单', () => {
+  const app = fixture();
+  app.edit();
+  assert.equal(app.elements.get('libraryManage').hidden, true);
+  assert.equal(app.elements.get('categoryDone').hidden, false);
+  app.handlers.get('categoryDone:click')();
+  assert.equal(app.elements.get('libraryManage').hidden, false);
+  assert.equal(app.elements.get('categoryDone').hidden, true);
 });

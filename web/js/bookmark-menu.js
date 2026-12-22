@@ -3,7 +3,7 @@ function bookmarkMenuButtonHtml(item) {
 }
 
 let bookmarkMenuInitialized = false;
-function initBookmarkMenu() {
+function initBookmarkMenu(onOpen, editBookmark) {
   if (bookmarkMenuInitialized) return;
   bookmarkMenuInitialized = true;
   const menu = document.createElement("div");
@@ -12,12 +12,12 @@ function initBookmarkMenu() {
   menu.hidden = true;
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "书签操作");
-  menu.innerHTML = `<button type="button" role="menuitem" data-bookmark-action="open">在新标签页打开</button><button type="button" role="menuitem" data-bookmark-action="copy">复制网址</button><button type="button" role="menuitem" data-bookmark-action="details">查看详情</button><p class="bookmark-menu-status" role="status"></p>`;
+  menu.innerHTML = `<button type="button" role="menuitem" data-bookmark-action="open">在新标签页打开</button><button type="button" role="menuitem" data-bookmark-action="copy">复制网址</button><button type="button" role="menuitem" data-bookmark-action="edit">自定义书签</button><button type="button" role="menuitem" data-bookmark-action="details">查看详情</button><p class="bookmark-menu-status" role="status"></p>`;
   const details = document.createElement("dialog");
   details.id = "bookmarkDetailsDialog";
   details.className = "bookmark-details-dialog";
   details.setAttribute("aria-labelledby", "bookmarkDetailsHeading");
-  details.innerHTML = `<div class="bookmark-details-heading"><h2 id="bookmarkDetailsHeading">书签详情</h2><button type="button" data-bookmark-close aria-label="关闭书签详情">×</button></div><dl><dt>完整名称</dt><dd data-bookmark-title></dd><dt>分类</dt><dd data-bookmark-folder></dd></dl><label for="bookmarkDetailsUrl">网址</label><textarea id="bookmarkDetailsUrl" rows="3" readonly spellcheck="false"></textarea><p class="bookmark-menu-status" role="status"></p><div class="bookmark-details-actions"><button type="button" data-bookmark-copy>复制网址</button><button type="button" data-bookmark-close>关闭</button></div>`;
+  details.innerHTML = `<div class="bookmark-details-heading"><h2 id="bookmarkDetailsHeading">书签详情</h2><button type="button" data-bookmark-close aria-label="关闭书签详情">×</button></div><dl><dt>完整名称</dt><dd data-bookmark-title></dd><dt>分类</dt><dd data-bookmark-folder></dd><dt>标签</dt><dd data-bookmark-tags></dd><dt>备注</dt><dd data-bookmark-note></dd></dl><label for="bookmarkDetailsUrl">网址</label><textarea id="bookmarkDetailsUrl" rows="3" readonly spellcheck="false"></textarea><p class="bookmark-menu-status" role="status"></p><div class="bookmark-details-actions"><button type="button" data-bookmark-copy>复制网址</button><button type="button" data-bookmark-close>关闭</button></div>`;
   document.body.append(menu, details);
 
   const openButton = menu.querySelector('[data-bookmark-action="open"]');
@@ -67,6 +67,9 @@ function initBookmarkMenu() {
     closeMenu(false);
     details.querySelector("[data-bookmark-title]").textContent = currentItem.title || currentItem.host || "未命名书签";
     details.querySelector("[data-bookmark-folder]").textContent = currentItem.path || currentItem.group || "未分类";
+    const tags = details.querySelector("[data-bookmark-tags]");
+    if (tags) tags.textContent = currentItem.tags || "无";
+    details.querySelector("[data-bookmark-note]").textContent = currentItem.note || "无";
     urlField.value = currentItem.href;
     detailStatus.textContent = message;
     if (!details.open) details.showModal();
@@ -136,9 +139,16 @@ function initBookmarkMenu() {
     const action = event.target.closest?.("[data-bookmark-action]")?.dataset.bookmarkAction;
     if (action === "open") {
       const href = safeHref(currentItem.href);
-      if (href) { window.open(href, "_blank", "noopener,noreferrer"); closeMenu(); }
+      if (href) {
+        window.open(href, "_blank", "noopener,noreferrer");
+        closeMenu();
+        onOpen?.(href);
+      }
     } else if (action === "copy") copyUrl(false);
-    else if (action === "details") showDetails();
+    else if (action === "edit") {
+      closeMenu();
+      editBookmark(currentItem, returnFocus);
+    } else if (action === "details") showDetails();
   });
   details.addEventListener("click", event => {
     if (event.target.closest?.("[data-bookmark-close]")) details.close();
@@ -151,4 +161,107 @@ function initBookmarkMenu() {
   details.addEventListener("close", () => { generation++; restoreFocus(); });
   window.addEventListener("resize", () => closeMenu(false));
   document.addEventListener("scroll", event => { if (event.target !== menu) closeMenu(false); }, true);
+}
+
+function initBookmarkEditor() {
+  const dialog = document.getElementById("bookmarkEditor");
+  const title = document.getElementById("editorTitle");
+  const tags = document.getElementById("editorTags");
+  const note = document.getElementById("editorNote");
+  const symbol = document.getElementById("editorSymbol");
+  const image = document.getElementById("editorImage");
+  const preview = document.getElementById("editorPreview");
+  const save = document.getElementById("editorSave");
+  const status = document.getElementById("editorStatus");
+  let current, picture, pinned;
+  let generation = 0;
+
+  function updateIcon() {
+    preview.replaceChildren();
+    if (picture) {
+      const img = document.createElement("img");
+      img.src = picture;
+      preview.append(img);
+    } else {
+      preview.textContent = symbol.value.trim() || Array.from(title.value.trim() || current.originalTitle || current.host)[0] || "?";
+    }
+  }
+  function setIcon(value, text = "") {
+    generation++;
+    save.disabled = false;
+    picture = value;
+    symbol.value = text;
+    status.textContent = "";
+    updateIcon();
+  }
+  title.addEventListener("input", updateIcon);
+  symbol.addEventListener("input", () => setIcon("", symbol.value));
+  document.getElementById("editorDefault").addEventListener("click", () => setIcon(""));
+  document.getElementById("editorChoose").addEventListener("click", () => image.click());
+  image.addEventListener("change", async () => {
+    const file = image.files[0];
+    image.value = "";
+    if (!file) return;
+    const request = ++generation;
+    save.disabled = true;
+    status.textContent = "正在读取图片…";
+    try {
+      const canvas = await localImageCanvas(file, 48);
+      if (request !== generation || !dialog.open) return;
+      const url = canvas.toDataURL("image/png");
+      if (url.length > 16384) throw Error("图标过大，请换一张较小的图片。");
+      setIcon(url);
+    } catch (error) {
+      if (request !== generation) return;
+      save.disabled = false;
+      status.textContent = error.message;
+    }
+  });
+  document.getElementById("editorReset").addEventListener("click", () => {
+    title.value = note.value = tags.value = "";
+    setIcon("");
+    status.textContent = "保存后将恢复原名称和网站图标，并清空标签和备注。";
+  });
+  for (const id of ["editorClose", "editorCancel"]) {
+    document.getElementById(id).addEventListener("click", () => dialog.close());
+  }
+  document.getElementById("editorForm").addEventListener("submit", event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const fields = {};
+    if (title.value.trim()) fields.title = title.value.trim();
+    const labels = [...new Set(tags.value.split(/[\s,，]+/).filter(Boolean))];
+    if (labels.length) fields.tags = labels.join(" ");
+    if (note.value.trim()) fields.note = note.value.trim();
+    if (picture) fields.image = picture;
+    else if (symbol.value.trim()) {
+      const text = symbol.value.trim();
+      if (Intl.Segmenter && [...new Intl.Segmenter().segment(text)].length > 1) {
+        status.textContent = "请使用一个文字、字母或表情作为图标。";
+        symbol.focus();
+        return;
+      }
+      fields.symbol = text;
+    }
+    try { saveBookmarkCustom(current.href, fields); }
+    catch (error) { status.textContent = error.message; return; }
+    dialog.close();
+    render();
+    const scope = pinned ? "#pinnedGrid" : "#main";
+    const target = [...document.querySelectorAll(scope + " .bookmark-more")].find(button =>
+      button.dataset.bookmarkMenu === current.href && button.dataset.bookmarkPath === current.path);
+    (target || document.getElementById("q")).focus({ preventScroll: true });
+  });
+  return (item, invoker) => {
+    current = item;
+    pinned = !!invoker.closest("#pinnedGrid");
+    document.getElementById("editorOriginal").textContent = item.originalTitle || item.host;
+    title.placeholder = item.originalTitle || item.host;
+    title.value = bookmarkCustom.get(item.href)?.title || "";
+    tags.value = item.tags || "";
+    note.value = item.note;
+    setIcon(item.image, item.symbol);
+    dialog.showModal();
+    title.select();
+  };
 }

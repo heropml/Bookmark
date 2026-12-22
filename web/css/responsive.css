@@ -4,7 +4,7 @@
 }
 @media (max-width: 900px) {
   html:is([data-skin="shuimo"], [data-skin="daiqing"], [data-skin="zhusha"], [data-skin="yemo"]) { --skin-position: 80% center; }
-  header, .layout { grid-template-columns: 1fr; }
+  header, .layout { grid-template-columns: minmax(0, 1fr); }
   .hello { justify-self: center; }
   .search { grid-column: auto; grid-row: auto; }
   .tools { justify-content: center; }
@@ -89,12 +89,13 @@ body.appearance-open header { z-index: 60; }
   html:not([data-layout="start"]) .weather-row { flex-basis: 100%; height: 26px; max-width: none; }
   html:not([data-layout="start"]) .tools { grid-area: tools; align-self: start; flex-wrap: nowrap; gap: 6px; }
   html:not([data-layout="start"]) .search { grid-area: search; }
-  html:not([data-layout="start"]) #stats,
   html:not([data-layout="start"]) .sync-trigger span,
   html:not([data-layout="start"]) #appearanceLabel { display: none; }
   html:not([data-layout="start"]) .tools .stat { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; }
   /* minmax(0, …) lets the chip row scroll instead of widening the page. */
   .layout { grid-template-columns: minmax(0, 1fr); padding: 4px 12px 32px; }
+}
+@media (max-width: 900px) {
   /* Only the navigation strip: board columns in #main also carry .nav-col. */
   html:is([data-layout="classic"], [data-layout="compact"], [data-layout="list"], [data-layout="icons"], [data-layout="board"]) .nav-cols {
     flex-direction: column;
@@ -116,7 +117,9 @@ body.appearance-open header { z-index: 60; }
   }
   html:is([data-layout="classic"], [data-layout="compact"], [data-layout="list"], [data-layout="icons"], [data-layout="board"]) .nav-cols .folder { flex: 0 0 auto; width: auto; }
   html:is([data-layout="classic"], [data-layout="compact"], [data-layout="list"], [data-layout="icons"], [data-layout="board"]) .nav-cols .folder b { flex: 0 0 auto; width: auto; }
-  html:is([data-layout="classic"], [data-layout="compact"], [data-layout="list"], [data-layout="icons"], [data-layout="board"]) .nav-cols .folder:not(.has-kids)::after { display: none; }
+  #nav .nav-col > .folder:not(.has-kids)::after, #nav .folder .dot { display: none; }
+  #nav .nav-col > .folder { gap: 6px; font-size: 14px; }
+  #nav .nav-col > .folder > span { min-width: 0; padding-inline: 0; }
   /* The directory tree folds to one caption row showing the current folder; tap to open it. */
   html[data-layout="tree"] .tree-nav.nav-col { width: 100%; max-width: 100%; max-height: none; padding: 4px 6px; }
   html[data-layout="tree"] .tree-caption-static { display: none; }
@@ -126,6 +129,8 @@ body.appearance-open header { z-index: 60; }
   html[data-layout="tree"] .tree-nav.is-open .tree-caption-toggle::after { transform: rotate(-90deg); }
   html[data-layout="tree"] .tree-nav:not(.is-open) > :not(.tree-caption) { display: none; }
   html[data-layout="tree"] .tree-nav.is-open > ul { max-height: 50vh; overflow-y: auto; }
+}
+@media (max-width: 600px) {
   /* Two cards per row instead of one wide card with an empty right half. */
   .grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--bookmark-card-min, 210px), calc(50% - var(--bookmark-grid-gap, 12px) / 2)), 1fr)); }
   html[data-layout="compact"] .grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--bookmark-compact-min, 170px), calc(50% - var(--bookmark-compact-gap, 8px) / 2)), 1fr)); }

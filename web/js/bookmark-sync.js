@@ -38,6 +38,41 @@ function initBookmarkSync() {
   const restartCancel = document.getElementById('serviceRestartCancel');
   const localService = location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname);
   const names = { chrome: 'Chrome', edge: 'Edge', safari: 'Safari', html: '其他浏览器 HTML 文件', brave: 'Brave', vivaldi: 'Vivaldi', opera: 'Opera', 'opera-gx': 'Opera GX', qq: 'QQ浏览器', '360': '360极速浏览器', '360-x': '360极速浏览器X', sogou: '搜狗高速浏览器', quark: '夸克浏览器', uc: 'UC浏览器' };
+  const diff = document.getElementById('bookmarkDiff');
+  let canPreview = false;
+  let preview;
+  function resetPreview() {
+    preview = null;
+    diff.hidden = true;
+    diff.textContent = '';
+    confirm.textContent = canPreview ? '预览变化' : '确认同步';
+  }
+  function displayPreview(result) {
+    const counts = [];
+    for (const [key, label] of Object.entries({added:'新增', removed:'删除', moved:'移动', renamed:'改名'})) {
+      const list = result.changes[key];
+      counts.push(label + ' ' + list.length);
+      if (!list.length) continue;
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = label + ' · ' + list.length;
+      details.append(summary);
+      details.addEventListener('toggle', () => {
+        if (!details.open || details.childElementCount > 1) return;
+        for (const item of list) {
+          const row = document.createElement('p');
+          row.textContent = [item.oldTitle, item.title, item.from, item.path].filter(Boolean).join(' → ') + ' · ' + item.href;
+          details.append(row);
+        }
+      });
+      diff.append(details);
+    }
+    diff.hidden = false;
+    message(counts.join('  ·  ') + '。同步后共 ' + result.count + ' 个，自动去重 ' + result.dropped + ' 个。');
+    confirm.textContent = '确认同步';
+    preview = result;
+    confirm.scrollIntoView({block:'nearest'});
+  }
   let busy = false;
   let generation = 0;
   let supported = [];
@@ -117,12 +152,13 @@ function initBookmarkSync() {
   close.addEventListener('click', dismiss);
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   dialog.addEventListener('close', () => { generation++; trigger.focus(); });
-  choices.addEventListener('change', () => { confirm.disabled = busy || !supported.includes(selected()); });
+  choices.addEventListener('change', () => { resetPreview(); message(''); confirm.disabled = busy || !supported.includes(selected()); });
 
   trigger.addEventListener('click', async () => {
     if (busy || dialog.open || restartDialog.open) return;
     const current = ++generation;
     supported = [];
+    resetPreview();
     confirm.disabled = true;
     choices.disabled = true;
     for (const input of radios) { input.checked = false; input.disabled = true; input.closest('label').hidden = true; }
@@ -139,6 +175,8 @@ function initBookmarkSync() {
       if (!response.ok) throw new Error('当前后台不支持主页同步，请使用包含此功能的新版程序启动。');
       const result = await response.json();
       if (!dialog.open || current !== generation) return;
+      canPreview = result.preview === true;
+      resetPreview();
       supported = Array.isArray(result.browsers) ? result.browsers.filter(browser => names[browser]) : [];
       const browser = currentBookmarkBrowser();
       for (const input of radios) {
@@ -167,18 +205,31 @@ function initBookmarkSync() {
     busy = true;
     menuRestart.disabled = true;
     choices.disabled = confirm.disabled = cancel.disabled = close.disabled = true;
-    confirm.textContent = '正在同步…';
-    message(browser === 'html' ? '请选择浏览器导出的 HTML 书签文件…' : `正在读取 ${names[browser]} 书签，请稍候…`);
+    const inspecting = canPreview && !preview;
+    confirm.textContent = inspecting ? '正在预览…' : '正在同步…';
+    message(browser === 'html' && !preview ? '请选择浏览器导出的 HTML 书签文件…' : `正在读取 ${names[browser]} 书签，请稍候…`);
     try {
-      const response = await fetch('/__bookmarks/sync', {
+      const response = await fetch(inspecting ? '/__bookmarks/preview' : '/__bookmarks/sync', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bookmark-Sync': '1' },
-        body: JSON.stringify({ browser, confirmed: true })
+        body: JSON.stringify(inspecting ? { browser } : { browser, confirmed: true, token: preview?.token })
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw Object.assign(new Error(result.message || '同步失败，请检查浏览器书签和目录写入权限。'), { result });
+      if (inspecting) {
+        if (!result.token || !result.changes) throw Error('无法获取预览。');
+        displayPreview(result);
+        busy = false;
+        menuRestart.disabled = choices.disabled = confirm.disabled = cancel.disabled = close.disabled = false;
+        return;
+      }
+      if (preview) {
+        try {
+          bookmarkStorage.setItem('bm-new', JSON.stringify({ time: Date.now(), urls: preview.changes.added.map(item => item.href) }));
+        } catch {}
+      }
       message(`已同步 ${result.count} 个书签，正在刷新主页。`);
       // The previous category may not exist in the newly imported bookmarks.
-      try { bookmarkStorage.setItem('bm-folder', ''); } catch (error) {}
+      try { bookmarkStorage.setItem('bm-folder', ''); bookmarkStorage.removeItem?.('bm-space'); } catch (error) {}
       if (!await bookmarkPreferences.flush()) {
         throw new Error('书签已同步，但配置尚未保存。请先在“配置备份”中导出当前配置，再刷新主页。');
       }
@@ -188,7 +239,7 @@ function initBookmarkSync() {
       busy = false;
       menuRestart.disabled = false;
       choices.disabled = confirm.disabled = cancel.disabled = close.disabled = false;
-      confirm.textContent = '确认同步';
+      resetPreview();
     }
   });
 }

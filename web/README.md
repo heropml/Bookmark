@@ -17,8 +17,9 @@
 8. `layouts.css`：紧凑、列表、宫格、分组看板、目录树、顶部标签、居中起始页、分类折叠等布局。
 9. `motion.css`：图标动效、焦点、动态效果开关。
 10. `responsive.css`：小屏和减少动态效果设置。
-11. `library.css`：书签工具栏、置顶区和专注模式。
+11. `library.css`：书签工具栏、访问记录窗口、置顶区和专注模式。
 12. `category-arrangement.css`、`appearance-presets.css`、`bookmark-menu.css`：分类整理、外观方案和书签快捷菜单。
+13. `studio.css` 负责书签管理、快捷启动、高级面板及显式外观覆盖。
 
 CSS 图片路径相对于 `css/`，例如 `../themes/shuimo.svg`。
 
@@ -30,26 +31,31 @@ CSS 图片路径相对于 `css/`，例如 `../themes/shuimo.svg`。
 | --- | --- |
 | `js/bootstrap.js` | 在页面绘制前恢复主题、窗口状态及页面图标 |
 | `js/config.js` | 设置选项、默认值和共享状态 |
-| `js/utils.js` | 本地存储、请求等共用小工具 |
-| `js/bookmarks.js` | 书签数据整理、分类、搜索、渲染和快捷键 |
+| `js/utils.js` | 本地存储、请求和本地图片缩放 |
+| `js/pinyin.js` | 常用汉字的离线单字拼音和首字母索引 |
+| `js/organizer.js` | 批量整理、分类样式、隐藏、工作空间、重复与失效检查、图标缓存 |
+| `js/navigation.js` | 快捷启动、访问联想、分类位置记忆、卡片复用、自动分页和视口渲染 |
+| `js/advanced.js` | 高级样式参数、自动昼夜、精简界面和低功耗 |
+| `js/bookmarks.js` | 书签数据整理、按网址应用自定义设置、分类、搜索、渲染和快捷键 |
 | `js/bookmark-layouts.js` | 分组看板的独立分页、目录树导航与展开状态、横向分类和面包屑、分类面板折叠 |
 | `js/category-arrangement.js` | 分类区块整理模式、拖拽和按钮排序、本地顺序保存 |
-| `js/bookmark-menu.js` | 书签右键及更多菜单、复制网址和完整详情 |
+| `js/bookmark-menu.js` | 书签右键及更多菜单、复制网址、完整详情和自定义编辑器 |
 | `js/weather.js` | 城市、天气 API、图标与刷新机制 |
 | `js/clock.js` | 时钟、日期、问候语和焦点切换后的校时 |
-| `js/appearance.js` | 外观选项、弹框、设置保存和主题切换 |
+| `js/appearance.js` | 外观选项、弹框、主题切换，以及浏览器 IndexedDB 中的壁纸与显示参数 |
 | `js/appearance-presets.js` | 保存、应用和管理命名外观方案 |
 | `js/window-state.js` | 本地窗口尺寸记录 |
 | `js/interactions.js` | 鼠标光效、拖尾和卡片倾斜交互 |
-| `js/bookmark-sync.js` | 当前浏览器识别、来源选择、确认同步与结果处理 |
+| `js/bookmark-sync.js` | 当前浏览器识别、来源选择、差异预览、确认同步与结果处理 |
 | `js/preferences.js` / `js/preferences-ui.js` | 启动前读取本地配置、首次迁移、保存状态，以及配置导出、导入和历史恢复 |
 | `js/library.js` | 搜索范围、键盘导航、置顶入口、专注模式和书签备份恢复交互 |
+| `js/visits.js` | 最近访问、高频排序与本机记录开关。仅使用浏览器存储，独立于配置备份。 |
 | `js/effects.js` | 背景天气、粒子、画布与动画调度 |
 | `js/app.js` | 按顺序绑定事件、启动时钟天气并渲染书签 |
 
 本地服务输出 `index.html` 时会给 `css/`、`js/` 下的每个资源地址加上 `?v=<修改时间-大小>`，带当前版本号的资源可长期缓存，文件一变地址就变；页面本身和书签数据每次打开仍会重新验证。直接打开 HTML 文件或演示页时地址保持不变。
 
-`bootstrap.js` 位于页头；页面底部先同步加载 `data.example.js`，再加载可选的本地私人书签 `data.js`，两者不能加 `defer`，必须在其余脚本之前执行。本地服务对 `data.js` 每次重新验证，同步后刷新页面即可读到新书签。其余脚本使用 `defer`，由最后的 `app.js` 统一启动。
+页头依次加载 `preferences.js`、`advanced.js` 和 `bootstrap.js`，在绘制前恢复主题与高级样式。页面底部先同步加载 `data.example.js`，再加载可选的本地私人书签 `data.js`，两者不能加 `defer`，必须在其余脚本之前执行。本地服务对 `data.js` 每次重新验证，同步后刷新页面即可读到新书签。其余脚本使用 `defer`，由最后的 `app.js` 统一启动。
 
 ## 天气行为
 

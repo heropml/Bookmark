@@ -648,3 +648,34 @@ html[data-fx="off"] .appearance-category .art-animated { animation: none; transi
   border-radius: 999px;
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
 }
+
+/* Wallpaper covers the theme and weather sky, underneath the effects canvas and controls. */
+.wallpaper-surface { overflow: hidden; background: var(--bg); pointer-events: none; }
+.wallpaper-surface::before {
+  content: "";
+  position: absolute;
+  inset: calc(-2 * var(--wall-blur));
+  background: var(--wall-image) center / cover no-repeat;
+  filter: brightness(var(--wall-brightness)) blur(var(--wall-blur));
+  opacity: var(--wall-opacity);
+}
+#wallpaper { position: fixed; inset: 0; z-index: 0; }
+/* Header text sits directly on the photo, without a card underneath it. */
+#wallpaper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 70%, transparent), transparent min(55vh, 460px));
+}
+html[data-focus="on"] #wallpaper { display: none; }
+#wallpaperPreview { position: relative; height: clamp(110px, 23vh, 220px); border-radius: 12px; margin-bottom: 16px; }
+.appearance-category[data-setting="wallpaper"] { --menu-accent: #2dd4bf; }
+.wallpaper-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+#wallpaperChoose { background: var(--skin-accent, var(--text)); color: var(--bg); font-weight: 600; }
+#wallpaperRemove { margin-left: auto; }
+#wallpaperStatus { font-size: 13px; color: var(--muted); }
+.wallpaper-options :is(button, fieldset):disabled { opacity: .55; cursor: default; }
+#wallpaperControls { display: grid; gap: 16px; min-width: 0; margin: 18px 0 6px; padding: 0; border: 0; }
+#wallpaperControls label { display: grid; grid-template-columns: auto 1fr 48px; align-items: center; gap: 14px; font-size: 13px; }
+#wallpaperControls input { width: 100%; min-width: 0; accent-color: var(--skin-accent); cursor: pointer; }
+#wallpaperControls output { font-variant-numeric: tabular-nums; text-align: right; }

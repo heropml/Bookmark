@@ -26,6 +26,7 @@ import updates
 import weather
 
 BOOKMARK_SYNC_LOCK = threading.Lock()
+LINK_CHECK_SLOTS = threading.BoundedSemaphore(4)
 # Page assets referenced from index.html; stamped URLs may be cached until the file changes.
 ASSET_REF_RE = re.compile(r'\b(href|src)="((?:css|js)/[^"?#]+)"')
 IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
@@ -190,6 +191,7 @@ class Handler(SimpleHTTPRequestHandler):
             except (OSError, ValueError, TypeError):
                 snapshot = {"error": "无法读取本地配置，已停止自动保存。请检查配置文件或目录权限。"}
             snapshot["installation"] = settings.installation_id()
+            snapshot["iconRevision"] = site_icons.cache_revision()
             # This precedes bootstrap and all deferred modules, so a cleared browser never
             # initializes pins from an empty cache. Escape HTML, including user preset names.
             payload = json.dumps(snapshot, ensure_ascii=True).replace("<", "\\u003c").replace("&", "\\u0026")
@@ -308,7 +310,7 @@ class Handler(SimpleHTTPRequestHandler):
             })
             return
         if parsed.path == "/__bookmarks/sync":
-            self.send_json(200, {"browsers": browser_sync.supported_sync_browsers()})
+            self.send_json(200, {"browsers": browser_sync.supported_sync_browsers(), "preview": True})
             return
         if parsed.path == "/__bookmarks/backups":
             try:
@@ -447,7 +449,10 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/__preferences", "/__preferences/restore"):
             self.save_preferences(path.endswith("/restore"))
             return
-        if path == "/__bookmarks/sync":
+        if path == "/__bookmarks/tools":
+            self.bookmark_tools()
+            return
+        if path in ("/__bookmarks/sync", "/__bookmarks/preview"):
             self.sync_bookmarks()
             return
         if path == "/__bookmarks/restore":
@@ -610,6 +615,37 @@ class Handler(SimpleHTTPRequestHandler):
         except OSError:
             self.send_json(500, {"message": "配置未能保存到本机，请检查文件和目录写入权限。"})
 
+    def bookmark_tools(self):
+        if (self.headers.get("X-Bookmark-Sync") != "1"
+                or self.headers.get_content_type() != "application/json"):
+            self.send_json(403, {"ok": False})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 32768:
+                raise ValueError
+            data = json.loads(self.rfile.read(length))
+            action = data.get("action") if isinstance(data, dict) else None
+            if action in ("cache", "clear"):
+                result = site_icons.manage_cache(clear=action == "clear")
+                result["iconRevision"] = site_icons.cache_revision()
+            elif action == "duplicates":
+                items = bookmark_store.source_items()
+                kept, _ = bookmark_store.dedupe_items(items)
+                ids = {id(item) for item in kept}
+                result = {"extra": [item for item in items if id(item) not in ids]}
+            elif action == "check":
+                href = data.get("href")
+                if not isinstance(href, str) or not any(item["href"] == href for item in bookmark_store.source_items()):
+                    raise ValueError
+                with LINK_CHECK_SLOTS:
+                    result = {"status": site_icons.check_bookmark(href)}
+            else:
+                raise ValueError
+            self.send_json(200, {"ok": True, **result})
+        except (ValueError, TypeError, OSError):
+            self.send_json(400, {"ok": False, "message": "请刷新主页后重试。"})
+
     def sync_bookmarks(self):
         # do_POST already required this page's origin; the JSON type and custom header also
         # rule out plain form posts that could overwrite bookmarks.
@@ -622,7 +658,8 @@ class Handler(SimpleHTTPRequestHandler):
             if not 0 < length <= 256:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
-            if (not isinstance(data, dict) or data.get("confirmed") is not True
+            preview = urlparse(self.path).path == "/__bookmarks/preview"
+            if (not isinstance(data, dict) or (not preview and data.get("confirmed") is not True)
                     or data.get("browser") not in browser_sync.supported_sync_browsers()):
                 raise ValueError
         except (ValueError, TypeError, UnicodeDecodeError):
@@ -636,7 +673,24 @@ class Handler(SimpleHTTPRequestHandler):
             if self.server.restarting:
                 self.send_json(409, {"ok": False, "message": "服务正在重启，请稍后再同步。"})
                 return
-            items = browser_sync.sync(browser)
+            if preview:
+                text = browser_sync.preview_source(browser)
+                version = bookmark_store.source_version()
+                result = bookmark_store.bookmark_changes(text)
+                token = uuid.uuid4().hex
+                self.server.pending_import = (token, browser, version, time.monotonic() + 600, text)
+                self.send_json(200, {"ok": True, "token": token, **result})
+                return
+            if "token" in data:
+                pending = getattr(self.server, "pending_import", None)
+                if (not pending or pending[:3] != (data["token"], browser, bookmark_store.source_version())
+                        or time.monotonic() > pending[3]):
+                    self.send_json(409, {"ok": False, "message": "预览已过期或书签有变化，请重新预览。"})
+                    return
+                self.server.pending_import = None
+                items = bookmark_store.install_bookmarks(pending[4])
+            else:
+                items = browser_sync.sync(browser)
             self.send_json(200, {"ok": True, "count": len(items or []), "browser": browser})
         except (SystemExit, OSError, ValueError, TypeError, KeyError):
             self.send_json(422, {

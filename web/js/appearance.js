@@ -114,9 +114,10 @@ function setupChoice(list, key, containerId, resolve) {
   try { stored = bookmarkStorage.getItem("bm-" + key); } catch (e) {}
   let followsSystem = key === "fx" && stored === null;
   let selectedId = null;
+  const initialBase = key === "skin" && root.dataset.baseSkin;
   const cur = stored && list.some((x) => x.id === stored)
     ? stored
-    : root.dataset[key] || list[0].id;
+    : initialBase || root.dataset[key] || list[0].id;
   const container = document.getElementById(containerId);
   container.innerHTML = list.map((item) => `
     <button type="button" class="choice" data-value="${item.id}" aria-pressed="false">
@@ -124,8 +125,9 @@ function setupChoice(list, key, containerId, resolve) {
     </button>`).join("");
   const apply = (id, syncShortcut = false, persist = true) => {
     const item = list.find((x) => x.id === id) || list[0];
+    // Bootstrap has already painted the day/night override. Keep the manual choice underneath it.
+    if (!initialBase || selectedId !== null) root.dataset[key] = resolve ? resolve(item.id) : item.id;
     selectedId = item.id;
-    root.dataset[key] = resolve ? resolve(item.id) : item.id;
     if (persist) {
       try { bookmarkStorage.setItem("bm-" + key, item.id); } catch (e) {}
     }
@@ -137,7 +139,7 @@ function setupChoice(list, key, containerId, resolve) {
     if (key === "skin") {
       const fav = document.getElementById("fav");
       if (fav) fav.href = "/__favicon?skin=" + encodeURIComponent(root.dataset.skin);
-      document.getElementById("appearanceLabel").textContent = "外观 · " + item.name;
+      document.getElementById("appearanceBtn").title = "外观 · " + item.name;
       if (syncShortcut) syncShortcutIcon(root.dataset.skin);
     }
     if (key === "fx" || key === "sky") window.dispatchEvent(new Event("bm-fx"));
@@ -193,7 +195,7 @@ function showAppearanceSection(key, focusTarget = true) {
   }
   if (!appearanceMenu.hidden && focusTarget) {
     const target = section
-      ? section.querySelector('.choice[aria-pressed="true"]') || section.querySelector("input")
+      ? section.querySelector('.choice[aria-pressed="true"]') || section.querySelector("[data-setting-focus]") || section.querySelector("input")
       : appearanceCategories.querySelector('[data-setting="' + (previous || "skin") + '"]');
     if (target) target.focus({ preventScroll: true });
   }
@@ -218,7 +220,7 @@ function initAppearance() {
   window.addEventListener("pagehide", sendShortcutIcon);
   const colorSchemeMq = matchMedia("(prefers-color-scheme: light)");
   colorSchemeMq.addEventListener("change", () => {
-    if (appearanceChoices.skin.value() === "auto") {
+    if (appearanceChoices.skin.value() === "auto" && !(typeof advancedSettings !== "undefined" && advancedSettings.dayNight)) {
       const resolved = autoSkin();
       document.documentElement.dataset.skin = resolved;
       const fav = document.getElementById("fav");
@@ -233,7 +235,8 @@ function initAppearance() {
     if (category) showAppearanceSection(category.dataset.setting);
   });
   appearanceCategories.addEventListener("pointerover", (event) => {
-    if (event.pointerType !== "mouse") return;
+    // The single-panel layout hides the menu when a section opens. Wait for the click.
+    if (event.pointerType !== "mouse" || matchMedia("(max-width: 1000px)").matches) return;
     const category = event.target.closest("[data-setting]");
     if (!category || category.contains(event.relatedTarget)) return;
     showAppearanceSection(category.dataset.setting, false);
@@ -264,8 +267,8 @@ function initLayoutDensity() {
     60: { name: "极紧凑", card: "104px", compact: "96px", icon: "64px", start: "76px", gap: "6px", columns: "4", cardGap: "7px", padding: "8px", height: "60px", cardIcon: "34px", image: "20px", title: "11px", host: "10px", metaMargin: "4px", metaGap: "4px", tag: "9px", tagPadding: "5px" },
     70: { name: "很紧凑", card: "148px", compact: "126px", icon: "72px", start: "85px", gap: "7px", columns: "3", cardGap: "8px", padding: "9px", height: "66px", cardIcon: "34px", image: "20px", title: "12px", host: "10px", metaMargin: "5px", metaGap: "5px", tag: "10px", tagPadding: "6px" },
     80: { name: "紧凑", card: "168px", compact: "142px", icon: "80px", start: "94px", gap: "8px", columns: "3", cardGap: "10px", padding: "10px", height: "72px", cardIcon: "36px", image: "21px", title: "12px", host: "11px", metaMargin: "6px", metaGap: "5px", tag: "10px", tagPadding: "6px" },
-    90: { name: "偏紧凑", card: "190px", compact: "156px", icon: "88px", start: "104px", gap: "10px", columns: "3", cardGap: "11px", padding: "12px", height: "80px", cardIcon: "38px", image: "22px", title: "13px", host: "11px", metaMargin: "7px", metaGap: "6px", tag: "11px", tagPadding: "7px" },
-    100: { name: "标准", card: "210px", compact: "170px", icon: "96px", start: "112px", gap: "12px", columns: "2", cardGap: "12px", padding: "14px", height: "88px", cardIcon: "40px", image: "24px", title: "14px", host: "12px", metaMargin: "8px", metaGap: "6px", tag: "11px", tagPadding: "7px" },
+    90: { name: "偏紧凑", card: "190px", compact: "156px", icon: "88px", start: "104px", gap: "10px", columns: "3", cardGap: "11px", padding: "12px", height: "76px", cardIcon: "38px", image: "22px", title: "13px", host: "11px", metaMargin: "7px", metaGap: "6px", tag: "11px", tagPadding: "7px" },
+    100: { name: "标准", card: "210px", compact: "170px", icon: "96px", start: "112px", gap: "12px", columns: "2", cardGap: "12px", padding: "14px", height: "80px", cardIcon: "40px", image: "24px", title: "14px", host: "12px", metaMargin: "8px", metaGap: "6px", tag: "11px", tagPadding: "7px" },
     110: { name: "偏舒展", card: "232px", compact: "184px", icon: "106px", start: "122px", gap: "14px", columns: "2", cardGap: "13px", padding: "15px", height: "94px", cardIcon: "42px", image: "25px", title: "15px", host: "13px", metaMargin: "9px", metaGap: "7px", tag: "12px", tagPadding: "8px" },
     120: { name: "舒展", card: "254px", compact: "198px", icon: "116px", start: "132px", gap: "16px", columns: "2", cardGap: "14px", padding: "16px", height: "100px", cardIcon: "44px", image: "26px", title: "16px", host: "13px", metaMargin: "10px", metaGap: "7px", tag: "12px", tagPadding: "8px" }
   };
@@ -308,4 +311,158 @@ function initLayoutDensity() {
   out.addEventListener("click", () => apply(value - 10));
   increase.addEventListener("click", () => apply(value + 10));
   reset.addEventListener("click", () => apply(100));
+}
+
+// Image blobs stay in this browser. A wallpaper must never consume the JSON preference quota.
+async function initWallpaper() {
+  const surface = document.getElementById("wallpaper");
+  const preview = document.getElementById("wallpaperPreview");
+  const choose = document.getElementById("wallpaperChoose");
+  const file = document.getElementById("wallpaperFile");
+  const reset = document.getElementById("wallpaperReset");
+  const remove = document.getElementById("wallpaperRemove");
+  const controls = document.getElementById("wallpaperControls");
+  const status = document.getElementById("wallpaperStatus");
+  const summary = document.getElementById("wallpaperSummary");
+  const sliders = [...controls.querySelectorAll("input")];
+  const rotation = document.getElementById("rotation");
+  const interval = document.getElementById("wallpaperInterval");
+  const random = document.getElementById("wallpaperRandom");
+  const next = document.getElementById("wallpaperNext");
+  let db, picture, objectUrl, timer;
+  let album = [], index = 0;
+  function advance() {
+    if (album.length < 2 || choose.disabled) return;
+    const step = random.checked ? 1 + Math.floor(Math.random() * (album.length - 1)) : 1;
+    index = (index + step) % album.length;
+    apply(album[index], settings());
+  }
+  function schedule() {
+    clearTimeout(timer);
+    const root = document.documentElement;
+    if (album.length > 1 && !document.hidden && root.dataset.idle !== "on" &&
+        root.dataset.power !== "on" && root.dataset.focus !== "on") {
+      timer = setTimeout(advance, (Number(interval.value) || 5) * 60000);
+    }
+  }
+  next.onclick = advance;
+  window.addEventListener("bm-fx", schedule);
+
+  function paint() {
+    const [brightness, blur, shade] = sliders.map(slider => slider.valueAsNumber);
+    for (const slider of sliders) {
+      slider.nextElementSibling.value = slider.value + (slider.id === "wallpaperBlur" ? " px" : "%");
+    }
+    for (const target of [surface, preview]) {
+      target.style.setProperty("--wall-brightness", brightness + "%");
+      target.style.setProperty("--wall-blur", blur + "px");
+      target.style.setProperty("--wall-opacity", String(1 - shade / 100));
+    }
+  }
+  function busy(on) {
+    interval.disabled = random.disabled = next.disabled = choose.disabled = on;
+    controls.disabled = reset.disabled = remove.disabled = on || !picture;
+  }
+  function apply(blob, values = {}) {
+    if (picture !== blob) {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = blob ? URL.createObjectURL(blob) : "";
+      picture = blob;
+      for (const target of [surface, preview]) {
+        target.hidden = !blob;
+        target.style.setProperty("--wall-image", blob ? 'url("' + objectUrl + '")' : "none");
+      }
+    }
+    for (const slider of sliders) slider.value = values[slider.id] ?? slider.defaultValue;
+    rotation.hidden = album.length < 2;
+    interval.value = ["1", "5", "15", "60"].includes(values.interval) ? values.interval : "5";
+    random.checked = !!values.random;
+    schedule();
+    summary.textContent = album.length > 1 ? "轮播 · " + (index + 1) + " / " + album.length : picture ? "已使用本地图片" : "使用主题背景";
+    choose.textContent = picture ? "更换图片" : "选择图片";
+    paint();
+    busy(false);
+  }
+  function transaction(mode, action) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("wallpaper", mode);
+      const request = action(tx.objectStore("wallpaper"));
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  paint();
+  try {
+    db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("bookmark-images", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("wallpaper");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.onversionchange = () => db.close();
+    const record = await transaction("readonly", store => store.get("current"));
+    if (Array.isArray(record?.blobs)) album = record.blobs.filter(blob => blob instanceof Blob);
+    else if (record?.blob instanceof Blob) album = [record.blob];
+    if (album.length) apply(album[0], record.values);
+    else busy(false);
+  } catch {
+    status.textContent = "无法读取壁纸，请允许浏览器使用本地存储后刷新页面。";
+    return;
+  }
+
+  function settings() {
+    return { interval: interval.value, random: random.checked,
+      ...Object.fromEntries(sliders.map(input => [input.id, input.valueAsNumber])) };
+  }
+  let saved = settings();
+  async function save(blobs = album) {
+    const focused = controls.contains(document.activeElement) ? document.activeElement : null;
+    busy(true);
+    const values = settings();
+    try {
+      await transaction("readwrite", store => blobs.length ? store.put({ blobs, values }, "current") : store.delete("current"));
+      if (blobs !== album) index = 0;
+      album = blobs;
+      const blob = album[index] || null;
+      saved = values;
+      apply(blob, values);
+      status.textContent = blob ? "已保存在当前浏览器。" : "已恢复主题背景。";
+    } catch {
+      apply(picture, saved);
+      status.textContent = "未能保存壁纸，请检查浏览器存储空间。";
+    }
+    if (focused && document.activeElement === document.body) focused.focus({ preventScroll: true });
+  }
+  choose.addEventListener("click", () => file.click());
+  file.addEventListener("change", async () => {
+    const selected = [...file.files];
+    file.value = "";
+    if (!selected.length) return;
+    if (selected.length > 12) { status.textContent = "一次最多选择 12 张图片。"; return; }
+    busy(true);
+    status.textContent = "正在处理图片…";
+    try {
+      const blobs = [];
+      for (const image of selected) {
+        const canvas = await localImageCanvas(image, 2560);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", .9));
+        if (!blob) throw Error("无法处理图片，请换一张图片。");
+        blobs.push(blob);
+      }
+      await save(blobs);
+    } catch (error) {
+      busy(false);
+      schedule();
+      status.textContent = error.message;
+    }
+  });
+  controls.addEventListener("input", paint);
+  controls.addEventListener("change", () => save());
+  rotation.addEventListener("change", () => save());
+  reset.addEventListener("click", () => {
+    for (const slider of sliders) slider.value = slider.defaultValue;
+    paint();
+    save();
+  });
+  remove.addEventListener("click", () => save([]));
 }

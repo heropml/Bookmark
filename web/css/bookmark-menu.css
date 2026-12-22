@@ -29,3 +29,29 @@ html:is([data-layout="icons"], [data-layout="start"], [data-layout="tiles"]) .bo
 .bookmark-details-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
 @media (hover: none), (pointer: coarse) { .bookmark-more { opacity: 1; } }
 @media (max-width: 600px) { #pinnedGrid .bookmark-more { top: 1px; left: 1px; right: auto; bottom: auto; width: 20px; height: 20px; } #pinnedGrid .bookmark-more svg { width: 14px; height: 14px; } }
+
+.bookmark-editor { width: min(480px, calc(100vw - 24px)); }
+.bookmark-editor .sync-head > div { min-width: 0; }
+#editorOriginal { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 4px; }
+.bookmark-editor label { display: block; margin: 16px 0 7px; font-size: 13px; font-weight: 600; }
+.bookmark-editor input[type="text"], .bookmark-editor textarea {
+  width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--stroke); border-radius: 10px;
+  background: var(--glass); color: var(--text); font: inherit; font-size: 14px;
+}
+.bookmark-editor textarea { display: block; resize: vertical; line-height: 1.6; }
+.bookmark-editor :is(input, textarea):focus-visible { outline: 2px solid var(--skin-accent, var(--muted)); }
+.editor-icons { display: flex; gap: 8px; align-items: center; }
+#editorPreview { flex: 0 0 40px; height: 40px; display: grid; place-items: center; background: var(--glow); border-radius: 10px; font-size: 19px; overflow: hidden; }
+#editorPreview img { width: 28px; height: 28px; object-fit: contain; }
+.editor-icons button { font-size: 13px; white-space: nowrap; padding: 9px; }
+#editorReset { margin-right: auto; border-color: transparent; color: var(--muted); padding-inline: 4px; }
+#editorStatus { font-size: 13px; }
+#editorStatus:empty { display: none; }
+.bookmark-editor .sync-description { line-height: 1.6; margin-bottom: 20px; }
+.bookmark-editor button:disabled { opacity: .55; cursor: wait; }
+@media (max-width: 440px) {
+  .bookmark-editor { padding: 16px; }
+  .editor-icons { flex-wrap: wrap; }
+  #editorSymbol { width: calc(100% - 48px); }
+  .bookmark-editor .sync-actions button { font-size: 13px; padding-inline: 12px; }
+}

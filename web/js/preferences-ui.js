@@ -88,7 +88,7 @@ function initPreferences() {
           if (busy) return;
           selection = { id: backup.id };
           document.getElementById("preferencesConfirmText").textContent =
-            `恢复 ${title.textContent} 的配置（${backup.pins} 个置顶）？当前配置会先备份。`;
+            `恢复 ${title.textContent} 的配置（${backup.pins} 个置顶）？将替换置顶、自定义书签、工作空间、隐藏设置和外观，当前配置会先备份。`;
           panel.hidden = false;
         });
         row.append(text, button);
@@ -117,7 +117,7 @@ function initPreferences() {
       if (!Array.isArray(pins)) throw new Error("置顶列表无效。");
       selection = { document };
       window.document.getElementById("preferencesConfirmText").textContent =
-        `导入「${selected.name}」（${pins.length} 个置顶）？将替换当前置顶与外观，并先备份当前配置。`;
+        `导入「${selected.name}」（${pins.length} 个置顶）？将替换置顶、自定义书签、工作空间、隐藏设置和外观，并先备份当前配置。`;
       panel.hidden = false;
     } catch (error) { if (current === fileRead && dialog.open) status.textContent = error.message; }
   });

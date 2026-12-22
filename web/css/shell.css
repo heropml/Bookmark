@@ -76,12 +76,12 @@ html[data-fx="on"] body.searching #fx-canvas {
   opacity: 0.35;
 }
 header {
-  --header-control-height: 54px;
+  --header-control-height: 48px;
   display: grid;
   grid-template-columns: minmax(220px, auto) 1fr auto;
   gap: 16px;
   align-items: center;
-  padding: 22px 28px 10px;
+  padding: 24px 28px 18px;
 }
 .hello {
   display: flex;
@@ -110,7 +110,7 @@ header {
   min-width: 7.1ch;
   white-space: nowrap;
   height: var(--header-control-height);
-  font-size: 40px;
+  font-size: 34px;
   font-weight: 720;
   letter-spacing: 0.025em;
   font-variant-numeric: tabular-nums;
@@ -148,14 +148,15 @@ header {
   letter-spacing: .08em;
 }
 .hello .time .clock-seconds { font-size: 0.62em; }
+html[data-weather-visible="off"] .weather-row { display: none; }
 .weather-row {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  max-width: 240px;
+  max-width: 190px;
   height: var(--header-control-height);
-  padding-left: 20px;
+  padding-left: 12px;
   border-left: 1px solid var(--stroke);
 }
 .weather-refresh {
@@ -255,11 +256,12 @@ header {
   pointer-events: none;
   transition: opacity 0.18s ease;
 }
-.search input:focus ~ .search-kbd,
+@media (max-width: 440px) { .search-kbd { display: none; } }
 .search input:not(:placeholder-shown) ~ .search-kbd { opacity: 0; }
 /* Touch screens have no Ctrl/⌘ K to press. */
 @media (hover: none) and (pointer: coarse) { .search-kbd { display: none; } }
 .search-ico {
+  z-index: 1;
   position: absolute;
   left: 16px;
   top: 50%;
@@ -269,6 +271,7 @@ header {
   color: var(--muted);
   pointer-events: none;
 }
+.tools .stat { font-size: 13px; }
 .tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .update-notice {
   display: inline-flex;

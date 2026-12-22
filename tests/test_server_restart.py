@@ -148,7 +148,8 @@ class RestartHTTPTests(TestCase):
         with patch.object(updates, "installed_version", side_effect=OSError("unreadable")):
             with self.assertRaises(HTTPError) as caught:
                 self.read_json("/__update")
-        self.assertEqual(caught.exception.code, 503)
+        with caught.exception as response:
+            self.assertEqual(response.code, 503)
         self.schedule.assert_not_called()
 
     def test_certificate_error_is_exposed_without_restarting_service(self):

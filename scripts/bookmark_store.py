@@ -7,6 +7,7 @@ import re
 import threading
 import uuid
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 import bookmark_formats
@@ -90,10 +91,31 @@ def restore_bookmarks(snapshot_id: str) -> list[dict]:
     if not re.fullmatch(r"[a-f0-9]{32}", snapshot_id):
         raise ValueError("invalid backup id")
     path = settings.SRC.parent / ".bookmark-backups" / (snapshot_id + ".html")
-    text = path.read_text(encoding="utf-8")
-    items = parse_html(text)
+    return install_bookmarks(path.read_text(encoding="utf-8"))
+
+
+def install_bookmarks(text: str) -> list[dict]:
+    """Install a preview or backup. If publication fails, don't leave the next startup
+    rebuilding a source the page reported as failed.
+    """
+    items = dedupe_items(parse_html(text))[0]
+    if not items:
+        raise ValueError("empty bookmark source")
+    previous = settings.SRC.read_bytes() if settings.SRC.is_file() else None
     replace_bookmark_source(text)
-    return write_data(dedupe_items(items)[0], settings.SRC.name)
+    try:
+        stamp = build_stamp(settings.SRC)
+        result = write_data(items, settings.SRC.name)
+    except (ValueError, OSError):
+        # Do not roll back a separate import that happened while data.js was being written.
+        if settings.SRC.read_bytes() == text.encode("utf-8"):
+            if previous is None:
+                settings.SRC.unlink()
+            else:
+                settings.write_atomic(settings.SRC, previous)
+        raise
+    save_build_stamp(stamp)
+    return result
 
 
 def write_bookmarks_html(items: list[dict]) -> None:
@@ -147,6 +169,13 @@ def write_data(items: list[dict], source_name: str):
     return items
 
 
+def save_build_stamp(stamp):
+    try:
+        settings.write_atomic(build_stamp_file(), json.dumps(stamp).encode("utf-8"))
+    except OSError:
+        pass  # only an optimisation: the next launch simply rebuilds
+
+
 def build():
     path = src_file()
     if not path.is_file():
@@ -159,10 +188,7 @@ def build():
     if dropped:
         print(f"skipped {dropped} duplicates from {path.name}")
     write_data(items, path.name)
-    try:
-        settings.write_atomic(build_stamp_file(), json.dumps(stamp).encode("utf-8"))
-    except OSError:
-        pass  # only an optimisation: the next launch simply rebuilds
+    save_build_stamp(stamp)
     return items
 
 
@@ -176,3 +202,40 @@ def build_if_stale():
         except (OSError, ValueError):
             pass
     return build()
+
+
+def source_version():
+    path = src_file()
+    if not path.is_file():
+        return None
+    stat = path.stat()
+    return path, stat.st_mtime_ns, stat.st_size
+
+
+def source_items():
+    version = source_version()
+    return _read_source(version) if version else []
+
+
+@lru_cache(maxsize=1)
+def _read_source(version):
+    return parse_html(version[0].read_text(encoding="utf-8"))
+
+
+def bookmark_changes(text):
+    items, dropped = dedupe_items(parse_html(text))
+    if not items:
+        raise ValueError("empty source")
+    before = {item["href"]: item for item in dedupe_items(source_items())[0]}
+    changes = {"added": [], "removed": [], "moved": [], "renamed": []}
+    for item in items:
+        previous = before.pop(item["href"], None)
+        if not previous:
+            changes["added"].append(item)
+            continue
+        if previous["path"] != item["path"]:
+            changes["moved"].append({**item, "from": previous["path"]})
+        if previous["title"] != item["title"]:
+            changes["renamed"].append({**item, "oldTitle": previous["title"]})
+    changes["removed"] = list(before.values())
+    return {"count": len(items), "dropped": dropped, "changes": changes}

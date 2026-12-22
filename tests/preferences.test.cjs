@@ -295,3 +295,23 @@ test('副本存储不可用时明确提示先导出再关闭', async () => {
   await app.api.flush();
   assert.match(app.api.status().message, /浏览器无法保留/);
 });
+
+test('天气显示开关随配置保存，不改变城市或天气背景选择', async () => {
+  const values = { 'bm-sky': 'auto', 'bm-city': '{"name":"杭州"}' };
+  const app = fixture({ snapshot: { exists: true, values } });
+  app.store.setItem('bm-weather-visible', 'off');
+  assert.equal(await app.api.flush(), true);
+  assert.deepEqual(app.calls[0].body.changes, { 'bm-weather-visible': 'off' });
+  assert.deepEqual({ ...app.api.exportDocument().values }, { ...values, 'bm-weather-visible': 'off' });
+});
+
+test('本机访问记录不进入配置导出、自动迁移或服务端保存', async () => {
+  for (const snapshot of [undefined, { exists: false }]) {
+    const cache = { 'bm-visits-v1': '{"enabled":true,"entries":[]}' };
+    const app = fixture({ snapshot, cache });
+    app.store.setItem('bm-visits-v1', '{"enabled":false,"entries":[]}');
+    await app.api.flush();
+    assert.equal(app.calls.length, 0);
+    assert.equal('bm-visits-v1' in app.api.exportDocument().values, false);
+  }
+});

@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -355,6 +355,19 @@ class SiteIconTests(ServiceTestCase):
             self.assertEqual((status, body), (200, PNG), "cached icons show offline")
             self.assertEqual(self.get("github.com", {"If-None-Match": headers["ETag"]})[0], 304)
 
+    def test_clearing_cache_resumes_paused_icon_fetches_immediately(self):
+        site_icons.SITE_ICON_FAILURES = 2
+        site_icons.SITE_ICON_PAUSED_UNTIL = time.monotonic() + 600
+        site_icons.manage_cache()
+        self.assertEqual(site_icons.SITE_ICON_FAILURES, 2)
+        self.assertGreater(site_icons.SITE_ICON_PAUSED_UNTIL, time.monotonic())
+        site_icons.manage_cache(clear=True)
+        self.assertEqual(site_icons.SITE_ICON_FAILURES, 0)
+        self.assertEqual(site_icons.SITE_ICON_PAUSED_UNTIL, 0.0)
+        with patch.object(site_icons, "fetch_site_icon", return_value=PNG) as fetch:
+            self.assertEqual(self.get("github.com")[2], PNG)
+            fetch.assert_called_once_with("github.com")
+
     def test_sites_without_icons_keep_their_letter_and_are_not_asked_again_soon(self):
         with patch.object(site_icons, "fetch_site_icon", return_value=None) as fetch:
             self.assertEqual(self.get("no-icon.example")[0], 404)
@@ -536,3 +549,96 @@ class StartupTests(TestCase):
         self.addCleanup(connection.close)
         connection.request("GET", "/__service", headers={"Host": f"127.0.0.1:{server.server_port}"})
         self.assertEqual(connection.getresponse().status, 200)
+
+
+class LibraryToolsTests(ServiceTestCase):
+    def post(self, action, data):
+        headers = {"Origin": self.page, "X-Bookmark-Sync": "1", "Content-Type": "application/json"}
+        status, _, body = self.request("POST", "/__bookmarks/" + action, headers, json.dumps(data))
+        return status, json.loads(body)
+
+    def test_import_only_installs_the_reviewed_snapshot_once(self):
+        store = bookmark_server.bookmark_store
+        sync = bookmark_server.browser_sync
+        old = '<DL><DT><A HREF="https://a.example/">A</A><DT><A HREF="https://b.example/">B</A></DL>'
+        new = ('<DL><DT><H3>开发</H3><DL><DT><A HREF="https://a.example/">A</A>'
+               '<DT><A HREF="https://c.example/">C</A><DT><A HREF="https://c.example/">C</A></DL></DL>')
+        source = self.web.parent / "bookmarks.html"
+        source.write_text(old, encoding="utf-8")
+        with (patch.object(settings, "SRC", source), patch.object(sync, "supported_sync_browsers", return_value=["html"]),
+              patch.object(sync, "preview_source", return_value=new) as read, patch.object(store, "backup_bookmarks"),
+              patch.object(settings, "DATA_JS", self.web / "data.js")):
+            status, result = self.post("preview", {"browser": "html"})
+            self.assertEqual(status, 200)
+            self.assertEqual(result["dropped"], 1)
+            self.assertEqual([len(result["changes"][key]) for key in ("added", "removed", "moved")], [1, 1, 1])
+            self.assertEqual(source.read_text(encoding="utf-8"), old)
+            request = {"browser": "html", "confirmed": True, "token": result["token"]}
+            self.assertEqual(self.post("sync", {**request, "token": "expired"})[0], 409)
+            self.assertEqual(self.post("sync", request)[0], 200)
+            self.assertEqual(self.post("sync", request)[0], 409)
+            self.assertEqual(source.read_text(encoding="utf-8"), new)
+            self.assertEqual(len(self.post("tools", {"action": "duplicates"})[1]["extra"]), 1)
+            read.assert_called_once()
+
+    def test_link_check_requires_same_origin_and_saved_bookmark(self):
+        href = "https://example.org/"
+        with (patch.object(bookmark_server.bookmark_store, "source_items", return_value=[{"href": href}]),
+              patch.object(site_icons, "check_bookmark", return_value="正常") as check):
+            self.assertEqual(self.request("POST", "/__bookmarks/tools")[0], 403)
+            self.assertEqual(self.post("tools", {"action": "check", "href": href + "other"})[0], 400)
+            check.assert_not_called()
+            self.assertEqual(self.post("tools", {"action": "check", "href": href})[1]["status"], "正常")
+            check.assert_called_once_with(href)
+
+    def test_icon_cleanup_preserves_unrelated_files(self):
+        with patch.object(site_icons, "SITE_ICON_DIR", self.web):
+            for suffix in ("", ".miss"):
+                (self.web / ("a" * 40 + suffix)).write_bytes(b"test")
+            self.assertEqual(site_icons.manage_cache(), {"count": 2, "bytes": 8})
+            self.assertEqual(site_icons.cache_revision(), "")
+            _, result = self.post("tools", {"action": "clear"})
+            self.assertTrue(result["iconRevision"])
+            self.assertEqual(result["iconRevision"], site_icons.cache_revision())
+            self.assertEqual(site_icons.manage_cache()["count"], 0)
+            self.assertTrue((self.web / "index.html").is_file())
+
+
+class LinkStatusTests(TestCase):
+    def test_check_falls_back_to_next_validated_ip_without_repeating_head(self):
+        ips = ["2606:4700:4700::1111", "1.1.1.1"]
+        addresses = [(0, 0, 0, "", (ip, 80)) for ip in ips]
+        sock = Mock()
+        with (patch.object(site_icons.socket, "getaddrinfo", return_value=addresses),
+              patch.object(site_icons.socket, "create_connection", side_effect=[OSError(), sock]) as connect,
+              patch.object(http.client.HTTPConnection, "getresponse", return_value=SimpleNamespace(status=200))):
+            self.assertEqual(site_icons.check_bookmark("http://example.org/"), "正常")
+            self.assertEqual([call.args[0] for call in connect.call_args_list], [(ip, 80) for ip in ips])
+            self.assertLessEqual(connect.call_args_list[0].args[1], 3)
+            sock.settimeout.assert_called_once_with(6)
+            sock.sendall.assert_called_once()
+            self.assertIn(b"HEAD / HTTP/1.1\r\nHost: example.org\r\n", sock.sendall.call_args.args[0])
+
+    def test_check_requires_all_ips_public_and_reports_exhausted_addresses(self):
+        addresses = [(0, 0, 0, "", (ip, 80)) for ip in ("1.1.1.1", "8.8.8.8", "127.0.0.1")]
+        with (patch.object(site_icons.socket, "getaddrinfo", return_value=addresses),
+              patch.object(site_icons.socket, "create_connection", side_effect=OSError) as connect):
+            self.assertEqual(site_icons.check_bookmark("http://example.org/"), "已跳过")
+            connect.assert_not_called()
+            addresses.pop()
+            self.assertEqual(site_icons.check_bookmark("http://example.org/"), "连接失败")
+            self.assertEqual(connect.call_count, 2)
+
+    def test_check_skips_internal_and_unsupported_addresses(self):
+        with patch.object(site_icons.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("127.0.0.1", 80))]), \
+                patch.object(site_icons.socket, "create_connection") as connect:
+            for href in ("file:///a", "http://localhost/", "https://name:pass@example.org", "http://example.org:123/"):
+                self.assertEqual(site_icons.check_bookmark(href), "已跳过")
+            connect.assert_not_called()
+
+    def test_check_sends_only_head_and_does_not_follow_redirects(self):
+        with patch.object(site_icons.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("8.8.8.8", 443))]), \
+                patch.object(http.client.HTTPSConnection, "request") as request, \
+                patch.object(http.client.HTTPSConnection, "getresponse", return_value=SimpleNamespace(status=302)):
+            self.assertEqual(site_icons.check_bookmark("https://example.org/a?b=c#anchor"), "重定向 302")
+            request.assert_called_once_with("HEAD", "/a?b=c", headers={"Connection": "close"})

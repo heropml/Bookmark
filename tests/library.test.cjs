@@ -21,11 +21,12 @@ function fixture() {
     return elements.get(id);
   };
   const search = element('q');
-  const link = { getAttribute: () => 'https://first.example/', click: () => opened.push('https://first.example/'), focus() {} };
+  const link = { getAttribute: () => 'https://first.example/', click: () => opened.push('https://first.example/'), focus() {}, closest: () => null };
   const context = vm.createContext({
     Event: class { constructor(type) { this.type = type; } },
     state: { q: '', folder: '', searchLocal: false, shown: 36 },
     PAGE: 36,
+    searchTimer: 0,
     render: () => renders.push(true),
     pickFolder() {},
     handleIconLoad() {},
@@ -152,4 +153,16 @@ test('普通按键不扫描卡片列表，方向键仍在结果间移动', () =>
   assert.equal(scans, 0);
   assert.equal(app.press('ArrowDown').prevented, true);
   assert.equal(scans, 1);
+});
+
+test('输入后立即按方向键或回车会先刷新搜索，输入法选词期间不刷新', () => {
+  for (const key of ['Enter', 'ArrowDown', 'ArrowUp']) {
+    const app = fixture();
+    app.context.searchTimer = 1;
+    app.context.state.q = 'new';
+    app.press(key, { isComposing: true });
+    assert.equal(app.renders.length, 0);
+    app.press(key);
+    assert.equal(app.renders.length, 1);
+  }
 });

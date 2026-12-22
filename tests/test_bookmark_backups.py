@@ -71,6 +71,37 @@ class BackupTests(TestCase):
         self.assertEqual(self.source.read_bytes(), before)
         self.assertFalse(self.source.with_suffix(".html.tmp").exists())
 
+    def test_preview_counts_a_move_and_rename_of_the_same_url(self):
+        bookmark_store.write_bookmarks_html([bookmark("original")])
+        incoming = {**bookmark("original"), "path": "资料", "title": "新名称"}
+        changes = bookmark_store.bookmark_changes(bookmark_formats.render_bookmarks_html([incoming]))["changes"]
+        self.assertEqual(changes["added"], [])
+        self.assertEqual(changes["removed"], [])
+        self.assertEqual(changes["moved"][0]["from"], "工具")
+        self.assertEqual(changes["renamed"][0]["oldTitle"], "original")
+
+    def test_install_records_build_stamp_for_next_launch(self):
+        bookmark_store.install_bookmarks(bookmark_formats.render_bookmarks_html([bookmark("incoming")]))
+        with patch.object(bookmark_store, "build") as rebuild:
+            bookmark_store.build_if_stale()
+            rebuild.assert_not_called()
+
+    def test_publication_failure_preserves_source_and_page(self):
+        text = bookmark_formats.render_bookmarks_html([bookmark("incoming")])
+        with patch.object(bookmark_store, "write_data", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                bookmark_store.install_bookmarks(text)
+            self.assertFalse(self.source.exists())
+        bookmark_store.install_bookmarks(bookmark_formats.render_bookmarks_html([bookmark("previous")]))
+        before = self.source.read_bytes(), self.data.read_bytes()
+        with patch.object(bookmark_store, "write_data", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                bookmark_store.install_bookmarks(text)
+        self.assertEqual((self.source.read_bytes(), self.data.read_bytes()), before)
+        with self.assertRaises(ValueError):
+            bookmark_store.install_bookmarks("<html>empty</html>")
+        self.assertEqual((self.source.read_bytes(), self.data.read_bytes()), before)
+
     def test_invalid_or_missing_backup_does_not_write(self):
         bookmark_store.write_bookmarks_html([bookmark("original")])
         before = self.source.read_bytes()

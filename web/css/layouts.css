@@ -197,7 +197,7 @@ html[data-layout="waterfall"] .board-column { display: inline-block; width: 100%
 .collection-heading button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; max-width: 100%; padding: 4px 0; border: 0; color: var(--text); background: none; font: inherit; font-weight: 650; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .collection-heading small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .collection-heading button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
-html[data-layout="shelves"] #main .grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(160px, var(--bookmark-card-min, 210px)); align-items: stretch; overflow-x: auto; padding: 8px 4px 14px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+html[data-layout="shelves"] #main .grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(160px, var(--bookmark-card-min, 210px)); align-items: stretch; overflow-x: auto; padding: 8px 4px 14px; scroll-padding-inline: 4px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
 html[data-layout="shelves"] #main .grid::-webkit-scrollbar { display: block; height: 6px; }
 html[data-layout="shelves"] #main .grid::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 6px; }
 html[data-layout="shelves"] #main .bookmark-item { scroll-snap-align: start; }

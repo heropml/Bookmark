@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <!-- bookmark-preferences -->
   <script src="js/preferences.js"></script>
+  <script src="js/advanced.js"></script>
   <script src="js/bootstrap.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>书签</title>
@@ -22,6 +23,7 @@
   <link rel="stylesheet" href="css/category-arrangement.css" />
   <link rel="stylesheet" href="css/appearance-presets.css" />
   <link rel="stylesheet" href="css/bookmark-menu.css" />
+  <link rel="stylesheet" href="css/studio.css" />
 </head>
 <body>
   <div class="aurora"></div>
@@ -31,10 +33,11 @@
     <div class="weather-cloud"></div>
     <div class="weather-mist"></div>
   </div>
+  <div id="wallpaper" class="wallpaper-surface" hidden aria-hidden="true"></div>
   <canvas id="fx-canvas" aria-hidden="true"></canvas>
   <div id="folderNameTooltip" class="folder-name-tooltip" role="tooltip" hidden></div>
   <div class="app-meta">
-    <div id="appVersion" class="app-version" aria-label="当前版本">v1.1.8</div>
+    <div id="appVersion" class="app-version" aria-label="当前版本">v1.1.9</div>
     <div id="updateNotice" class="update-notice" hidden>
       <button type="button" id="updateBtn" class="update-action" aria-label="发现新版本，点击升级" title="发现新版本，点击升级"></button>
     </div>
@@ -85,8 +88,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11V4h12v7M9 4v5l3-2 3 2V4M4 15a8 8 0 0 0 14 4l2-3M20 16v5m0-5h-5M4 15v-5m0 5h5"/></svg>
         <span>同步书签</span>
       </button>
-      <div id="stats" class="stat"></div>
-      <button type="button" id="appearanceBtn" class="stat appearance-trigger" aria-expanded="false" aria-controls="appearanceMenu">
+      <button type="button" id="appearanceBtn" class="stat appearance-trigger" aria-label="外观" aria-expanded="false" aria-controls="appearanceMenu">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M12 3a9 9 0 1 0 0 18h1.2a1.8 1.8 0 0 0 0-3.6h-.7a1.5 1.5 0 0 1 0-3h2.4A6.1 6.1 0 0 0 21 8.3C20.3 5.2 16.5 3 12 3Z" stroke="currentColor" stroke-width="1.7"/>
           <circle cx="7.5" cy="10" r="1" fill="currentColor"/><circle cx="10" cy="6.8" r="1" fill="currentColor"/><circle cx="15" cy="7" r="1" fill="currentColor"/>
@@ -109,6 +111,11 @@
           <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><defs><linearGradient id="menuPrism" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#38bdf8"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#fb7185"/></linearGradient></defs><circle cx="26" cy="24" r="14" fill="url(#menuPrism)" opacity=".22"/><circle cx="26" cy="24" r="9" fill="url(#menuPrism)"/><g class="art-orbit"><ellipse cx="26" cy="24" rx="23" ry="10" fill="none" stroke="url(#menuPrism)" stroke-width="2" transform="rotate(-32 26 24)"/><circle cx="44" cy="12" r="3" fill="#38bdf8"/><circle cx="9" cy="35" r="2.5" fill="#fb7185"/></g><path d="m27 17 2 4-4-1" fill="#fff" opacity=".8"/></svg></span>
           <span class="appearance-category-copy"><b>页面主题</b><small data-setting-summary="skin"></small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </button>
+        <button type="button" class="appearance-category" data-setting="wallpaper" aria-expanded="false" aria-controls="appearancePanel">
+          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="7" width="42" height="34" rx="7" fill="currentColor" fill-opacity=".1"/><circle cx="17" cy="18" r="4" fill="#f9c667" stroke="none"/><path d="M6 34l11-9 6 5 11-13 12 14v4a5 5 0 0 1-5 5H11a5 5 0 0 1-5-5Z" fill="currentColor" fill-opacity=".4"/></svg></span>
+          <span class="appearance-category-copy"><b>本地壁纸</b><small id="wallpaperSummary">使用主题背景</small></span>
+          <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
         </button>
         <button type="button" class="appearance-category" data-setting="icon" aria-expanded="false" aria-controls="appearancePanel">
           <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><defs><linearGradient id="menuIcon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="8" y="7" width="28" height="32" rx="8" fill="currentColor" opacity=".16" transform="rotate(-15 22 23)"/><g class="art-animated art-card"><rect x="16" y="10" width="28" height="32" rx="8" fill="url(#menuIcon)" stroke="#fff" stroke-opacity=".4" transform="rotate(10 30 26)"/><path d="m29 17 2.8 6 6.5.8-4.8 4.4 1.2 6.4-5.7-3.3-5.7 3.3 1.2-6.4-4.8-4.4 6.5-.8Z" fill="#fff" opacity=".94"/></g></svg></span>
@@ -152,6 +159,26 @@
       <div class="appearance-body">
         <section class="appearance-group" data-setting-panel="skin" data-title="页面主题" data-description="选择整页配色。「自动」跟随系统深浅色，切换时同步快捷方式图标。" hidden>
           <div id="skinChoices" class="choice-grid"></div>
+        </section>
+        <section class="appearance-group wallpaper-options" data-setting-panel="wallpaper" data-title="本地壁纸" data-description="图片仅保存在当前浏览器，不随配置导出。专注模式会暂时隐藏壁纸。" hidden>
+          <div class="wallpaper-surface" id="wallpaperPreview" hidden aria-hidden="true"></div>
+          <div class="wallpaper-actions">
+            <button type="button" class="library-button" id="wallpaperChoose" data-setting-focus disabled>选择图片</button>
+            <input type="file" id="wallpaperFile" multiple accept="image/jpeg,image/png,image/webp" hidden>
+            <button type="button" class="library-button" id="wallpaperReset" disabled>重置参数</button>
+            <button type="button" class="library-button" id="wallpaperRemove" disabled>移除壁纸</button>
+          </div>
+          <p id="wallpaperStatus" role="status">可多选 12 张 JPG、PNG 或 WebP，每张最大 20 MB。</p>
+          <div id="rotation" hidden>
+            <label>切换间隔 <select id="wallpaperInterval"><option value="1">1 分钟</option><option value="5" selected>5 分钟</option><option value="15">15 分钟</option><option value="60">1 小时</option></select></label>
+            <label><input type="checkbox" id="wallpaperRandom"> 随机</label>
+            <button type="button" class="library-button" id="wallpaperNext">下一张</button>
+          </div>
+          <fieldset id="wallpaperControls" disabled>
+            <label>亮度<input type="range" id="wallpaperBrightness" min="30" max="150" value="100"><output for="wallpaperBrightness"></output></label>
+            <label>模糊<input type="range" id="wallpaperBlur" min="0" max="24" value="2"><output for="wallpaperBlur"></output></label>
+            <label>遮罩<input type="range" id="wallpaperShade" min="0" max="95" value="55"><output for="wallpaperShade"></output></label>
+          </fieldset>
         </section>
         <section class="appearance-group" data-setting-panel="icon" data-title="网站图标" data-description="调整书签卡片中的图标外观，不改变页面布局。" hidden>
           <div id="iconChoices" class="choice-grid"></div>
@@ -289,6 +316,7 @@
       <p id="bookmarkSyncDetected" class="sync-detected">正在识别当前浏览器…</p>
       <div class="sync-notice"><strong>同步前请确认</strong><p>将替换本主页现有书签和分类，不会修改浏览器里的收藏夹。导入前会自动备份当前书签。</p><small>多账号浏览器按最近使用的配置读取，网页无法确定当前标签页所属账号。</small></div>
       <button type="button" id="bookmarkBackups" class="backup-entry">查看备份与恢复 <span aria-hidden="true">↗</span></button>
+      <div id="bookmarkDiff" hidden></div>
       <p id="bookmarkSyncStatus" class="sync-status" role="status" aria-live="polite"></p>
       <div id="bookmarkSyncHelp" class="sync-help" hidden>
         <details><summary>查看解决步骤</summary><ol id="bookmarkSyncSteps"></ol></details>
@@ -329,22 +357,90 @@
         <div class="shelf-heading"><h2 id="pinnedTitle"><span aria-hidden="true">☆</span> 置顶常用 <small id="pinnedCount">0</small></h2><span>拖动或按 Alt+←/→ 调整顺序</span></div>
         <div id="pinnedGrid" class="grid"></div>
       </section>
-      <div class="library-toolbar">
+      <div class="library-toolbar" id="libraryToolbar">
         <div class="library-heading"><h1 id="libraryTitle">我的书签</h1><span id="libraryCount"></span></div>
-        <button type="button" id="preferencesOpen" class="library-button" aria-haspopup="dialog">配置备份</button>
-        <button type="button" id="categoryArrangeBtn" class="library-button" hidden>整理分类</button>
         <div id="searchScope" class="search-scope" role="group" aria-label="搜索范围" hidden>
           <button type="button" id="searchAll" aria-pressed="true">全部书签</button>
           <button type="button" id="searchLocal" aria-pressed="false">当前分类</button>
         </div>
+        <select id="spaceSwitch" aria-label="工作空间" hidden></select>
+        <button type="button" class="visits-open" id="visitsOpen" aria-label="访问记录" title="最近访问和高频书签" aria-haspopup="dialog" aria-controls="visitsDialog">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>
+          <span>访问记录</span>
+        </button>
+        <details class="library-manage" id="libraryManage">
+          <summary id="manageTrigger">管理</summary>
+          <div class="manage-actions">
+            <button type="button" id="organizeOpen" aria-haspopup="dialog">书签管理</button>
+            <button type="button" id="launcherOpen" aria-haspopup="dialog">快捷启动</button>
+            <button type="button" id="categoryArrangeBtn" hidden>整理分类</button>
+            <button type="button" id="preferencesOpen" aria-haspopup="dialog">配置备份</button>
+            <button type="button" id="weatherToggle" aria-pressed="true">显示天气</button>
+          </div>
+        </details>
+        <button type="button" id="categoryDone" class="library-button" hidden>完成整理</button>
       </div>
       <p id="libraryStatus" class="library-status" role="status"></p>
       <p id="preferencesNotice" class="library-status" role="status"></p>
+      <div id="suggestedLinks"></div>
       <main id="main"></main>
     </div>
   </div>
+  <dialog id="bookmarkEditor" class="sync-dialog bookmark-editor" aria-labelledby="editorHeading">
+    <form id="editorForm">
+      <div class="sync-head">
+        <div><h2 id="editorHeading">自定义书签</h2><p id="editorOriginal"></p></div>
+        <button type="button" id="editorClose" aria-label="关闭自定义书签" class="sync-close">×</button>
+      </div>
+      <label for="editorTitle">显示名称</label>
+      <input type="text" id="editorTitle" maxlength="120" autocomplete="off" autofocus>
+      <label for="editorSymbol">图标</label>
+      <div class="editor-icons">
+        <span id="editorPreview" aria-hidden="true"></span>
+        <input type="text" id="editorSymbol" maxlength="16" placeholder="单字或表情" autocomplete="off">
+        <button type="button" id="editorChoose" class="library-button">选择图片</button>
+        <button type="button" id="editorDefault" class="library-button">默认</button>
+        <input type="file" accept="image/png,image/jpeg,image/webp" id="editorImage" hidden>
+      </div>
+      <label for="editorTags">标签</label>
+      <input type="text" id="editorTags" maxlength="160" placeholder="多个标签用空格或逗号分隔">
+      <label for="editorNote">备注</label>
+      <textarea id="editorNote" rows="3" maxlength="500" placeholder="添加用途、关键词或提醒，可用于搜索"></textarea>
+      <p class="sync-description">同一网址共用设置，原名称仍可搜索。更改随配置备份保存，不修改浏览器收藏夹。</p>
+      <p id="editorStatus" role="status"></p>
+      <div class="sync-actions">
+        <button type="button" id="editorReset">恢复原样</button>
+        <button type="button" id="editorCancel">取消</button>
+        <button type="submit" id="editorSave" class="sync-confirm">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="visitsDialog" class="sync-dialog visits-dialog" aria-labelledby="visitsTitle" aria-describedby="visitsDescription">
+    <div class="sync-head">
+      <h2 id="visitsTitle">访问记录</h2>
+      <button type="button" id="visitsClose" class="sync-close" aria-label="关闭访问记录">×</button>
+    </div>
+    <p class="sync-description" id="visitsDescription">仅在当前浏览器保存从主页打开的最近 100 个不同网址、时间和次数，不随配置导出。</p>
+    <div class="visits-controls">
+      <div class="search-scope" role="group" aria-label="访问记录排序">
+        <button type="button" id="visitsRecent" aria-pressed="true">最近访问</button>
+        <button type="button" id="visitsFrequent" aria-pressed="false">高频书签</button>
+      </div>
+      <label><input type="checkbox" id="visitsEnabled">记录访问</label>
+    </div>
+    <p id="visitsStatus" role="status"></p>
+    <ol id="visitsList" aria-label="访问过的书签"></ol>
+    <div class="visits-footer" id="visitsFooter" hidden>
+      <button type="button" id="visitsClear">清空记录</button>
+      <div id="visitsConfirm" hidden>
+        <span>清空最近访问和访问次数？</span>
+        <button type="button" id="visitsCancel">取消</button>
+        <button type="button" id="visitsDelete">确认清空</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="preferencesDialog" class="sync-dialog backup-dialog" aria-labelledby="preferencesTitle">
-    <div class="sync-head"><div><h2 id="preferencesTitle">置顶与外观备份</h2><p>保留常用链接、外观方案与分类布局。</p></div><button type="button" id="preferencesClose" class="sync-close" aria-label="关闭配置备份">×</button></div>
+    <div class="sync-head"><div><h2 id="preferencesTitle">主页配置备份</h2><p>保留置顶、自定义书签、外观方案和分类布局。</p></div><button type="button" id="preferencesClose" class="sync-close" aria-label="关闭配置备份">×</button></div>
     <p id="preferencesDescription" class="sync-description">普通书签请在“同步书签”中备份。</p>
     <div class="sync-actions">
       <button type="button" id="preferencesExport">导出当前配置</button>
@@ -364,6 +460,7 @@
   <script defer src="js/config.js"></script>
   <script defer src="js/utils.js"></script>
   <script defer src="js/bookmark-menu.js"></script>
+  <script defer src="js/pinyin.js"></script>
   <script defer src="js/bookmarks.js"></script>
   <script defer src="js/bookmark-layouts.js"></script>
   <script defer src="js/category-arrangement.js"></script>
@@ -377,7 +474,10 @@
   <script defer src="js/update.js"></script>
   <script defer src="js/effects.js"></script>
   <script defer src="js/library.js"></script>
+  <script defer src="js/visits.js"></script>
   <script defer src="js/preferences-ui.js"></script>
+  <script defer src="js/organizer.js"></script>
+  <script defer src="js/navigation.js"></script>
   <script defer src="js/app.js"></script>
 </body>
 </html>

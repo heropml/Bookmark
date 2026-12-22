@@ -1,12 +1,73 @@
+let organizer = null;
+let navigationTools = null;
+let iconRevision = window.BOOKMARK_PREFERENCES?.iconRevision || "";
+// The imported title stays searchable even after applying a local display name.
+function applyBookmarkCustom(item, custom = {}) {
+  item.title = custom.title || item.originalTitle;
+  item.tags = custom.tags || "";
+  item.note = custom.note || "";
+  item.symbol = custom.symbol || "";
+  item.image = custom.image || "";
+  item.search = [item.title, item.originalTitle, item.note, item.tags, item.href, item.path, item.group, item.host].join(" ").toLowerCase();
+  if (typeof pinyinSearch === "function" && /[\u4e00-\u9fff]/.test(item.search)) {
+    item.search += " " + pinyinSearch([item.title, item.originalTitle, item.tags, item.path].join(" ").toLowerCase());
+  }
+  return item;
+}
+
+let bookmarkCustom = new Map();
+let customReadError = false;
+try {
+  const saved = JSON.parse(bookmarkStorage.getItem("bm-custom") || "{}");
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw Error();
+  for (const [href, fields] of Object.entries(saved)) {
+    if (!fields || typeof fields !== "object" || Array.isArray(fields)
+      || Object.values(fields).some(value => typeof value !== "string")
+      || (fields.image && !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(fields.image))) throw Error();
+    bookmarkCustom.set(href, fields);
+  }
+} catch { customReadError = true; }
+
+function saveBookmarkCustom(href, fields) {
+  if (customReadError) throw Error("无法完整读取自定义设置，请先检查配置备份。");
+  if (!href || href.length > 8192) throw Error("书签地址为空或过长，无法保存。");
+  const next = new Map(bookmarkCustom);
+  if (Object.keys(fields).length) next.set(href, fields);
+  else next.delete(href);
+  saveCustomMap(next);
+}
+
+function saveCustomMap(next) {
+  if (customReadError) throw Error("请先检查自定义设置。");
+  saveLibraryValue("bm-custom", Object.fromEntries(next));
+  for (const item of ITEMS) {
+    if (bookmarkCustom.get(item.href) !== next.get(item.href)) applyBookmarkCustom(item, next.get(item.href));
+  }
+  bookmarkCustom = next;
+}
+
+function saveLibraryValue(key, data) {
+  const urls = key === "bm-pins" ? data : key === "bm-custom" ? Object.keys(data) : [];
+  if (urls.some(url => !url || url.length > 8192)) throw Error("书签地址为空或过长，无法保存。");
+  const value = JSON.stringify(data);
+  const values = { ...bookmarkPreferences.exportDocument().values, [key]: value };
+  // Python's JSON encoder adds a space after each colon and comma in the outer object.
+  const bytes = new TextEncoder().encode(JSON.stringify(values)).length + 2 * Object.keys(values).length - 1;
+  if (bytes > 512 * 1024) {
+    throw Error("主页配置超过 512 KB，请改用文字图标或精简备注。");
+  }
+  bookmarkStorage.setItem(key, value);
+}
+
 const ITEMS = (window.BOOKMARKS || []).map((it) => {
   // Older data.js files may still carry "user:password@"; never show it or send it to icon services.
   const host = String(it.host || "").replace(/^.*@/, "");
-  return {
+  return applyBookmarkCustom({
     ...it,
     host,
-    search: [it.title, it.href, it.path, it.group, host].join(" ").toLowerCase(),
+    originalTitle: it.title || "",
     hue: hue(host || it.path)
-  };
+  }, bookmarkCustom.get(it.href));
 });
 const folderNameTooltip = document.getElementById("folderNameTooltip");
 let pinnedUrls = [];
@@ -30,18 +91,38 @@ function inFolder(item) {
 }
 let searchTermsFor = null;
 let searchTerms = [];
+let highlightPattern = null;
 // Split the query once per change, not once per bookmark.
 function currentSearchTerms() {
   if (searchTermsFor !== state.q) {
     searchTermsFor = state.q;
     const q = state.q.trim().toLowerCase();
     searchTerms = q ? q.split(/\s+/) : [];
+    const terms = [...new Set(searchTerms)].sort((a, b) => b.length - a.length);
+    // Keep oversized pasted queries searchable without compiling a huge expression.
+    highlightPattern = q && q.length <= 512
+      ? new RegExp("(" + terms.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "iu")
+      : null;
   }
   return searchTerms;
+}
+function searchTextHtml(text) {
+  if (!highlightPattern) return escapeHtml(text);
+  // Split the original text, then escape both matched and unmatched fragments.
+  return String(text).split(highlightPattern).map((part, i) =>
+    i % 2 ? "<mark>" + escapeHtml(part) + "</mark>" : escapeHtml(part)).join("");
 }
 function hitSearch(item) {
   const terms = currentSearchTerms();
   return terms.every(word => item.search.includes(word));
+}
+function searchRank(item, query, terms = currentSearchTerms()) {
+  const title = (item.title || "").trim().toLowerCase();
+  if (title === query) return 0;
+  if (item.host.toLowerCase() === query) return 1;
+  if (title.startsWith(query)) return 2;
+  if (terms.every(word => title.includes(word))) return 3;
+  return 4;
 }
 function matches(item) { return (!activeFolder() || inFolder(item)) && hitSearch(item); }
 function sectionKey(item) {
@@ -54,13 +135,13 @@ function sectionKey(item) {
   return next ? state.folder + "/" + next : item.path;
 }
 function buildTree(pathCounts) {
-  const root = { kids: {} };
+  const root = { kids: Object.create(null) };
   for (const [path, count] of pathCounts) {
     let node = root;
     const acc = [];
     for (const part of path.split("/")) {
       acc.push(part);
-      if (!node.kids[part]) node.kids[part] = { name: part, path: acc.join("/"), count: 0, kids: {} };
+      if (!node.kids[part]) node.kids[part] = { name: part, path: acc.join("/"), count: 0, kids: Object.create(null) };
       node = node.kids[part];
       node.count += count;
     }
@@ -102,7 +183,7 @@ function faviconImg(host) {
   if (!host) return "";
   const encoded = encodeURIComponent(host);
   // An empty data-fallback means no second source: a failed icon leaves the letter.
-  if (LOCAL_SITE_ICONS) return `<img src="/__siteicon?host=${encoded}" data-fallback="" alt="" loading="lazy">`;
+  if (LOCAL_SITE_ICONS) return `<img src="/__siteicon?host=${encoded}${iconRevision ? "&v=" + encodeURIComponent(iconRevision) : ""}" data-fallback="" alt="" loading="lazy">`;
   return `<img src="https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${encoded}&size=64" data-fallback="https://icons.duckduckgo.com/ip3/${encoded}.ico" alt="" loading="lazy">`;
 }
 // Image errors do not bubble: try the second icon source once, then keep the letter.
@@ -123,7 +204,7 @@ function handleIconError(event) {
     if (tries >= SITE_ICON_RETRY_MS.length) { img.remove(); return; }
     img.dataset.tries = String(tries + 1);
     const src = img.getAttribute("src").replace(/&retry=\d+$/, "");
-    setTimeout(() => { img.src = src + "&retry=" + (tries + 1); }, SITE_ICON_RETRY_MS[tries]);
+    setTimeout(() => { if (img.isConnected !== false) img.src = src + "&retry=" + (tries + 1); }, SITE_ICON_RETRY_MS[tries]);
   } else if (img.dataset.fb) img.remove();
   else {
     img.dataset.fb = "1";
@@ -141,29 +222,34 @@ function sectionTitle(name) {
   return (parts.length ? `<span class="section-parent">${escapeHtml(parts.join(" › "))} ›</span>` : "") + escapeHtml(last);
 }
 // Called as .map(cardHtml), so options must not be positional: the index arrives second.
-function cardHtml(item, { shelf = false } = {}) {
+function cardHtml(item, { shelf = false, fullPath = false } = {}) {
+  if (!shelf && navigationTools?.collecting) return navigationTools.slot(item, fullPath);
   const h = item.hue;
-  const letter = (item.title || item.host || "?").trim().charAt(0).toUpperCase();
+  const letter = item.symbol || Array.from((item.title || item.host || "?").trim())[0]?.toUpperCase() || "?";
+  const tooltip = [item.title, item.tags, item.note].filter(Boolean).join("\n");
   // Pinned cards sit outside any section, where a section-relative tag would change with the folder.
-  const sub = shelf ? "" : pathBelowSection(item);
+  const sub = shelf ? "" : fullPath ? item.path : pathBelowSection(item);
+  const insecure = item.href.startsWith("http://");
   const href = safeHref(item.href);
   const link = href
-    ? `href="${escapeHtml(href)}" target="_blank" rel="noreferrer" title="${escapeHtml(item.title)}"${shelf ? ' aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"' : ""}`
+    ? `href="${escapeHtml(href)}" target="_blank" rel="noreferrer" title="${escapeHtml(tooltip)}"${shelf ? ' aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"' : ""}`
     : 'aria-disabled="true" title="书签脚本不能在主页中运行"';
   const pinned = pinnedUrls.includes(item.href);
   return `<div class="bookmark-item"${shelf ? ` draggable="true" data-pinned-url="${escapeHtml(item.href)}"` : ""}>
     <a class="card" style="--h:${h}" ${link} data-key="${escapeHtml(item.href)}">
       <div class="ico">
-        <span>${escapeHtml(letter)}</span>
-        ${faviconImg(item.host)}
+        ${item.image ? `<img class="custom-icon" src="${escapeHtml(item.image)}" alt="">`
+          : `<span>${escapeHtml(letter)}</span>${item.symbol ? "" : faviconImg(item.host)}`}
       </div>
       <div>
-        <h3>${escapeHtml(item.title)}</h3>
-        <p>${escapeHtml(item.host)}</p>
-        <div class="meta">
+        <h3>${organizer?.fresh.has(item.href) ? '<small class="new-mark">NEW</small>' : ""}${searchTextHtml(item.title)}</h3>
+        <p>${searchTextHtml(item.host)}</p>
+        ${item.tags ? `<small class="bookmark-note bookmark-tags">${item.tags.split(" ").map(tag => "#" + searchTextHtml(tag)).join(" ")}</small>` : ""}
+        ${item.note ? `<small class="bookmark-note">${searchTextHtml(item.note)}</small>` : ""}
+        ${sub || insecure ? `<div class="meta">
           ${sub ? `<span class="tag">${escapeHtml(sub)}</span>` : ""}
-          ${item.href.startsWith("http://") ? '<span class="tag">http</span>' : ""}
-        </div>
+          ${insecure ? '<span class="tag">http</span>' : ""}
+        </div>` : ""}
       </div>
       <i class="card-glow" aria-hidden="true"></i>
     </a>
@@ -203,6 +289,19 @@ function updateFolderNameScroll() {
   }
 }
 
+// Rebuilding the category strips resets scrollLeft. Reveal the selection without moving the page.
+function revealSelectedFolders() {
+  for (const button of document.querySelectorAll("#nav .nav-col > .folder.on")) {
+    const strip = button.parentElement;
+    if (strip.scrollWidth <= strip.clientWidth) continue;
+    const bounds = strip.getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    if (rect.left < bounds.left || rect.right > bounds.right) {
+      strip.scrollLeft += rect.left - bounds.left - (bounds.width - rect.width) / 2;
+    }
+  }
+}
+
 let flipSnapshot = null;
 function snapshotFlips() {
   flipSnapshot = null;
@@ -236,13 +335,22 @@ function applyFlips() {
 }
 // Cards rise in when a new view opens; searching, pinning or showing more keeps them still.
 let renderedView = null;
+let searchTimer = 0;
 function render() {
+  if (!navigationTools) return renderBookmarks();
+  navigationTools.begin();
+  try { renderBookmarks(); }
+  finally { navigationTools.finish(); }
+}
+function renderBookmarks() {
+  clearTimeout(searchTimer);
+  searchTimer = 0;
   snapshotFlips();
   const view = document.documentElement.dataset.layout + "\n" + state.folder;
   const entering = view !== renderedView;
   renderedView = view;
   for (const id of ["main", "pinnedGrid"]) document.getElementById(id).setAttribute("data-enter", entering ? "on" : "off");
-  const searched = ITEMS.filter(hitSearch);
+  const searched = ITEMS.filter(item => (!organizer || organizer.visible(item)) && hitSearch(item));
   const filtered = !!activeFolder();
   const visible = filtered ? searched.filter(inFolder) : searched;
   const groupCounts = new Map();
@@ -286,15 +394,24 @@ function render() {
     return `<div class="nav-col" style="--folder-name-width:${nameWidth}em">${buttons}</div>`;
   }).join("");
   updateFolderNameScroll();
+  revealSelectedFolders();
 
-  document.getElementById("stats").textContent = `${visible.length} / ${ITEMS.length}`;
   renderLibraryChrome(visible.length);
 
   const main = document.getElementById("main");
+  if (navigationTools) navigationTools.showSuggestions(visible);
   if (!visible.length) {
     prepareCategoryArrangement([]);
     main.innerHTML = `<div class="empty"><strong>没有找到匹配的书签</strong><p>${activeFolder() ? "试试搜索全部分类，或换一个关键词。" : "试试网站名称、域名或分类名称。"}</p>${activeFolder() && state.q.trim() ? '<button type="button" class="library-button" data-search-all>搜索全部分类</button>' : ""}</div>`;
     return;
+  }
+  // Keep navigation in import order. Rank only the filtered copy, before any page limits.
+  const query = state.q.trim().toLowerCase();
+  const ranks = new Map();
+  if (query) {
+    const scores = navigationTools?.scores;
+    for (const item of visible) ranks.set(item, searchRank(item, query) - (scores?.get(item.href) || 0));
+    visible.sort((a, b) => ranks.get(a) - ranks.get(b));
   }
   const sections = new Map();
   for (const item of visible) {
@@ -304,28 +421,31 @@ function render() {
   }
   // Sort complete groups before applying any per-layout bookmark limit.
   const order = prepareCategoryArrangement([...sections.keys()]);
+  if (query) {
+    order.sort((a, b) => ranks.get(sections.get(a)[0]) - ranks.get(sections.get(b)[0]));
+  }
   if (document.documentElement.dataset.layout === "accordion") {
     main.innerHTML = accordionHtml(sections, order);
     updateCategoryArrangementDirection();
-    applyFlips();
+    if (!navigationTools) applyFlips();
     return;
   }
   if (["board", "waterfall"].includes(document.documentElement.dataset.layout)) {
     main.innerHTML = boardHtml(sections, order);
     updateCategoryArrangementDirection();
-    applyFlips();
+    if (!navigationTools) applyFlips();
     return;
   }
   if (["shelves", "index", "text"].includes(document.documentElement.dataset.layout)) {
     main.innerHTML = collectionHtml(sections, order);
     updateCategoryArrangementDirection();
-    applyFlips();
+    if (!navigationTools) applyFlips();
     return;
   }
   if (document.documentElement.dataset.layout === "table") {
     main.innerHTML = tableHtml(visible);
     updateCategoryArrangementDirection();
-    applyFlips();
+    if (!navigationTools) applyFlips();
     return;
   }
   if (!state.folder && !state.q.trim() && !EXTRA_LAYOUTS.includes(document.documentElement.dataset.layout)) {
@@ -340,7 +460,15 @@ function render() {
         <i class="card-glow" aria-hidden="true"></i>
       </button>`)).join("")}</div>`;
     updateCategoryArrangementDirection();
-    applyFlips();
+    if (!navigationTools) applyFlips();
+    return;
+  }
+  // A large group of weak matches must not push an exact match in another group off page one.
+  if (query && sections.size > 1) {
+    const shown = visible.slice(0, state.shown);
+    main.innerHTML = `<section class="section"><div class="grid">${shown.map(item => cardHtml(item, { fullPath: true })).join("")}</div></section>`
+      + (shown.length < visible.length ? `<button type="button" class="more" id="moreBtn">还有 ${visible.length - shown.length} 个</button>` : "");
+    if (!navigationTools) applyFlips();
     return;
   }
   let used = 0;
@@ -350,7 +478,8 @@ function render() {
     if (!categoryArrangementActive && used >= state.shown) break;
     const shown = all.slice(0, categoryArrangementActive ? (boardLimits.get(name) || BOARD_PAGE) : state.shown - used);
     used += shown.length;
-    const heading = `<h2 style="--h:${hue(name)}"><em class="dot"></em>${sectionTitle(name)}<span>${all.length}</span></h2>`;
+    const heading = !query && order.length === 1 && name === state.folder ? ""
+      : `<h2 style="--h:${hue(name)}"><em class="dot"></em>${sectionTitle(name)}<span>${all.length}</span></h2>`;
     html.push(`
     <section class="section" data-board="${escapeHtml(name)}" ${categoryBlockAttrs(name)}>
       ${categoryArrangementActive ? `<div class="category-section-heading">${heading}${categoryControlsHtml(name)}</div>` : heading}
@@ -363,7 +492,7 @@ function render() {
   }
   main.innerHTML = html.join("");
   updateCategoryArrangementDirection();
-  applyFlips();
+  if (!navigationTools) applyFlips();
 }
 const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 function escapeHtml(s) {
@@ -376,9 +505,10 @@ function pickFolder(e) {
   if (pin) {
     const url = pin.dataset.pin;
     const next = pinnedUrls.includes(url) ? pinnedUrls.filter(item => item !== url) : [...pinnedUrls, url];
-    try { bookmarkStorage.setItem("bm-pins", JSON.stringify(next)); }
+    if (next.length > 2000) { setLibraryStatus("最多置顶 2000 个网址。"); return; }
+    try { saveLibraryValue("bm-pins", next); }
     catch (error) {
-      setLibraryStatus("无法保存置顶，请查看配置保存提示。");
+      setLibraryStatus("无法保存置顶。" + error.message);
       return;
     }
     pinnedUrls = next;
@@ -411,13 +541,15 @@ function pickFolder(e) {
   const btn = e.target.closest("[data-folder]");
   if (!btn) return;
   const treeScroll = document.getElementById("nav").firstElementChild?.scrollTop || 0;
+  navigationTools?.remember();
   state.folder = btn.getAttribute("data-folder");
   if (state.q.trim()) state.searchLocal = !!state.folder;
   try { bookmarkStorage.setItem("bm-folder", state.folder); } catch (e) {}
-  state.shown = PAGE;
+  state.shown = navigationTools?.recall()?.shown || PAGE;
   render();
+  navigationTools?.restore();
   if (document.documentElement.dataset.layout === "tree") {
-    const selected = matchMedia("(max-width: 600px)").matches
+    const selected = matchMedia("(max-width: 900px)").matches
       ? document.querySelector("[data-tree-menu]")
       : [...document.querySelectorAll(".tree-label")].find(el => el.dataset.folder === state.folder);
     if (selected) {
@@ -427,12 +559,12 @@ function pickFolder(e) {
   }
 }
 
-let itemsByUrl = null;
+const itemsByUrl = new Map(ITEMS.map(item => [item.href, item]));
 function renderLibraryChrome(count) {
   const title = document.getElementById("libraryTitle");
   if (!title) return;
   const searching = !!state.q.trim();
-  title.textContent = searching ? "搜索结果" : "我的书签";
+  title.textContent = searching ? "搜索结果" : state.folder ? state.folder.split("/").join(" › ") : "我的书签";
   document.getElementById("libraryCount").textContent = searching ? `${count} 个匹配` : `${count} 个书签`;
   document.getElementById("searchScope").hidden = !searching;
   document.getElementById("searchAll").setAttribute("aria-pressed", String(!state.searchLocal));
@@ -441,8 +573,7 @@ function renderLibraryChrome(count) {
   local.textContent = state.folder ? `仅 ${state.folder.split("/").pop()}` : "当前分类";
   local.setAttribute("aria-pressed", String(state.searchLocal));
   const shelf = document.getElementById("pinnedShelf");
-  if (!itemsByUrl) itemsByUrl = new Map(ITEMS.map(item => [item.href, item]));
-  const pinned = pinnedUrls.map(url => itemsByUrl.get(url)).filter(Boolean);
+  const pinned = pinnedUrls.map(url => itemsByUrl.get(url)).filter(item => item && (!organizer || organizer.visible(item)));
   shelf.hidden = searching || pinned.length === 0;
   document.getElementById("pinnedCount").textContent = String(pinned.length);
   // The shelf is hidden while searching, so typing does not rebuild its cards.
@@ -492,11 +623,17 @@ function hideFolderNameTooltip() {
 
 function initBookmarks() {
   // The saved or default category may not exist in these bookmarks, e.g. after a sync.
-  if (state.folder && !ITEMS.some(inFolder)) {
+  if (state.folder && !ITEMS.some(item => inFolder(item) && (!organizer || organizer.visible(item)))) {
     state.folder = "";
     try { bookmarkStorage.setItem("bm-folder", ""); } catch (e) {}
   }
   const nav = document.getElementById("nav");
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => {
+      updateFolderNameScroll();
+      revealSelectedFolders();
+    }).observe(nav);
+  }
   nav.addEventListener("click", pickFolder);
   nav.addEventListener("pointerover", (event) => {
     const button = event.target.closest(".folder[data-full-name]");
@@ -515,7 +652,6 @@ function initBookmarks() {
   main.addEventListener("click", pickFolder);
   main.addEventListener("load", handleIconLoad, true);
   main.addEventListener("error", handleIconError, true);
-  let searchTimer = 0;
   document.getElementById("q").addEventListener("input", (e) => {
     state.q = e.target.value;
     if (!state.q.trim()) state.searchLocal = false;

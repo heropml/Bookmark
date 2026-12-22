@@ -19,7 +19,7 @@ BUNDLE_STAMP = "data/.bundle-stamp"
 PRIVATE_FILES = frozenset({"web/data.js", "data/bookmarks.html", "data/.window-state.json",
                            "data/.data-build.json", "data/preferences.json", BUNDLE_MANIFEST, BUNDLE_STAMP})
 PRIVATE_TREES = ("data/.update-backups/", "data/.update-stage-", "data/.site-icons/",
-                 "data/.preferences-backups/")
+                 "data/.preferences-backups/", "data/.bookmark-backups/")
 
 
 def bundle_root() -> Path:

@@ -28,6 +28,45 @@ def change(changes):
 
 
 class PreferenceStoreTests(TestCase):
+    def test_custom_bookmarks_persist_and_restore_by_url(self):
+        entries = {"https://example.com/": {"title": "资料", "note": "参考文档", "symbol": "📚"}}
+        values = {"bm-custom": json.dumps(entries, ensure_ascii=False)}
+        change(values)
+        self.assertEqual(preferences.load()["values"], values)
+        preferences.replace(VALUES)
+        preferences.restore(preferences.backups()[0]["id"])
+        self.assertEqual(preferences.load()["values"], values)
+
+    def test_custom_bookmarks_reject_invalid_fields_and_external_images(self):
+        for entry in [{"title": 1}, {"note": "a" * 501}, {"src": "x"}, {"image": "https://example.org"},
+                      {"image": "data:image/svg+xml;base64,bad"}, {"image": "data:image/png;base64,invalid"},
+                      {"symbol": "x" * 17}, None]:
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                preferences.validate({"bm-custom": json.dumps({"https://example.com/": entry})})
+
+    def test_library_and_advanced_configuration(self):
+        href = "https://example.org/"
+        valid = {
+            "bm-organizer": json.dumps({"hidden": [href], "folders": ["资料"], "spaces": {"工作": [href]},
+                                        "styles": {"开发": {"icon": "★", "color": "#123abc"}}}),
+            "bm-advanced": json.dumps({"power": True, "radius": 0, "font": "mono", "accent": "#ffffff"}),
+            "bm-custom": json.dumps({href: {"tags": "开发 示例"}})
+        }
+        self.assertEqual(preferences.validate(valid), valid)
+        for key, value in [("bm-organizer", {"spaces": {"工作": "url"}}), ("bm-advanced", {"power": 1}),
+                           ("bm-organizer", {"styles": {"分类": {"icon": "", "color": "url(x)"}}}),
+                           ("bm-advanced", {"radius": 70}), ("bm-custom", {href: {"tags": "a" * 161}})]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                preferences.validate({key: json.dumps(value)})
+
+    def test_weather_visibility_is_optional_and_validated(self):
+        self.assertEqual(preferences.validate(VALUES), VALUES)
+        for visibility in ("on", "off"):
+            values = {**VALUES, "bm-weather-visible": visibility}
+            self.assertEqual(preferences.validate(values), values)
+        with self.assertRaises(ValueError):
+            preferences.validate({"bm-weather-visible": "invalid"})
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

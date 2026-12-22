@@ -1,12 +1,9 @@
 /* Editing controls exist only while arranging; the normal library retains its original spacing. */
 .category-arrange-panel { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 0; }
 .category-arrange-panel[hidden], #categoryArrangeBtn[hidden] { display: none; }
-#categoryArrangeBtn { margin-right: auto; opacity: .32; border-color: transparent; background: transparent; transition: opacity .15s ease, border-color .15s ease, background .15s ease; }
-#categoryArrangeBtn:is(:hover, :focus-visible, [aria-pressed="true"]):not(:disabled) { opacity: 1; border-color: var(--stroke); background: var(--glass); }
-@media (hover: none) { #categoryArrangeBtn:not(:disabled) { opacity: .7; } }
 .category-arrange-hint, .category-width-options > span { color: var(--muted); font-size: 12px; }
 .category-width-options { display: flex; align-items: center; gap: 5px; }
-.category-width-options button[aria-pressed="true"], #categoryArrangeBtn[aria-pressed="true"] { border-color: var(--skin-accent, var(--text)); }
+.category-width-options button[aria-pressed="true"] { border-color: var(--skin-accent, var(--text)); }
 #categoryArrangeBtn:disabled { opacity: .55; cursor: default; }
 .category-arrange-controls { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-bottom: 8px; }
 .category-section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }

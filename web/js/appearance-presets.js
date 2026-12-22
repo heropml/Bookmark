@@ -15,6 +15,7 @@ function validateAppearanceSnapshot(value) {
     if (!Number.isFinite(number) || number < min || number > 2.5 || Math.abs(number / step - Math.round(number / step)) > .00001) return null;
     result[key] = number;
   }
+  if (value.advanced && typeof cleanAdvanced === "function") result.advanced = cleanAdvanced(value.advanced);
   return { ...result, fxFollowsSystem: value.fxFollowsSystem, focus: value.focus, density: value.density };
 }
 
@@ -44,6 +45,7 @@ function readAppearancePresets() {
 
 function captureAppearanceSnapshot() {
   const value = {};
+  if (typeof advancedSettings !== "undefined" && Object.keys(advancedSettings).length) value.advanced = { ...advancedSettings };
   for (const key of Object.keys(APPEARANCE_PRESET_CHOICES)) value[key] = appearanceChoices[key].value();
   return {
     ...value, fxFollowsSystem: appearanceChoices.fx.followsSystem(), density: appearanceDensity.value(),
@@ -67,6 +69,7 @@ function applyAppearanceSnapshot(value) {
   } catch (e) { persisted = false; }
   const previousLayout = document.documentElement.dataset.layout;
   for (const key of Object.keys(APPEARANCE_PRESET_CHOICES)) appearanceChoices[key].apply(settings[key], false, key === "fx" && settings.fxFollowsSystem);
+  if (typeof applyAdvanced === "function" && !applyAdvanced(settings.advanced || {})) persisted = false;
   appearanceDensity.apply(settings.density, false);
   setTrailSize(settings.trailSize, false);
   setSkySize(settings.skySize, false);
@@ -94,7 +97,7 @@ function initAppearancePresets() {
   section.className = "appearance-group appearance-presets-section";
   section.dataset.settingPanel = "presets";
   section.dataset.title = "外观方案";
-  section.dataset.description = "保存当前主题、布局、密度、动效和专注状态；本地服务会自动保存到本机。";
+  section.dataset.description = "保存当前主题、布局、密度、高级自定义、动效与专注状态。";
   section.hidden = true;
   section.innerHTML = `<form class="appearance-preset-form"><label for="appearancePresetName">方案名称</label><div><input id="appearancePresetName" type="text" maxlength="40" autocomplete="off" placeholder="例如：日常使用" required><button class="appearance-preset-save" type="submit">保存当前外观</button></div></form>
     <p class="sync-status" role="status" aria-live="polite"></p><ul class="appearance-presets-list" aria-label="已保存的外观方案"></ul>`;

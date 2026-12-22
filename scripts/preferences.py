@@ -23,15 +23,16 @@ CHOICES = {
     "sky": "auto rain snow stars meteor fireflies blossom aurora bubbles fireworks matrix nebula ripples beams confetti none",
     "fx": "on off",
     "focus": "on off",
+    "weather-visible": "on off",
 }
 KEYS = {"bm-" + key for key in CHOICES} | {
     "bm-pins", "bm-card-density", "bm-trail-size", "bm-sky-size", "bm-sky-count",
-    "bm-appearance-presets", "bm-category-layout", "bm-city",
+    "bm-appearance-presets", "bm-category-layout", "bm-city", "bm-custom", "bm-organizer", "bm-advanced",
 }
 # Earlier builds also stored the current category. It now stays in each browser, so switching
 # categories in one tab neither conflicts with other tabs nor rotates out real backups.
 LEGACY_KEYS = {"bm-folder"}
-LABELS = {"bm-pins": "置顶", "bm-appearance-presets": "外观方案",
+LABELS = {"bm-organizer": "书签整理", "bm-advanced": "高级外观", "bm-pins": "置顶", "bm-custom": "书签自定义设置", "bm-appearance-presets": "外观方案",
           "bm-category-layout": "分类布局", "bm-city": "城市"}
 
 
@@ -75,6 +76,53 @@ def validate(values):
                 raise ValueError("外观方案无效")
             # The appearance UI deliberately retains incompatible presets from newer versions.
             # Keep those opaque entries intact rather than losing them during migration.
+        if field == "organizer":
+            config = json.loads(value)
+            if not isinstance(config, dict) or not config.keys() <= {"hidden", "folders", "styles", "spaces"}:
+                raise ValueError("书签整理配置无效")
+            styles, spaces = config.get("styles", {}), config.get("spaces", {})
+            if not isinstance(styles, dict) or not isinstance(spaces, dict):
+                raise ValueError("工作空间或分类配置无效")
+            for group in [config.get("hidden", []), config.get("folders", []), *spaces.values()]:
+                if not isinstance(group, list) or any(not isinstance(entry, str) or not entry for entry in group):
+                    raise ValueError("工作空间或隐藏列表无效")
+            for style in styles.values():
+                if (not isinstance(style, dict) or not isinstance(style.get("icon"), str)
+                        or len(style["icon"]) > 16 or not isinstance(style.get("color"), str)
+                        or not re.fullmatch(r"#[0-9a-fA-F]{6}", style["color"])):
+                    raise ValueError("分类样式无效")
+        if field == "advanced":
+            options = json.loads(value)
+            ranges = {"opacity": (0, 100), "blur": (0, 30), "radius": (0, 36), "gap": (0, 32),
+                      "shadow": (0, 60), "size": (11, 24), "weight": (300, 900)}
+            switches = {"dayNight", "power", "minimal"}
+            if not isinstance(options, dict) or not options.keys() <= ranges.keys() | switches | {"font", "accent"}:
+                raise ValueError("高级外观设置无效")
+            for option, setting in options.items():
+                if option in ranges:
+                    low, high = ranges[option]
+                    if type(setting) is not int or not low <= setting <= high:
+                        raise ValueError("高级外观数值无效")
+                if option in switches and type(setting) is not bool:
+                    raise ValueError("高级外观开关无效")
+                if option == "font" and setting not in ("system", "sans", "serif", "round", "mono"):
+                    raise ValueError("字体无效")
+                if option == "accent" and (not isinstance(setting, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", setting)):
+                    raise ValueError("强调色无效")
+        if field == "custom":
+            custom = json.loads(value)
+            limits = {"title": 120, "note": 500, "tags": 160, "symbol": 16, "image": 16384}
+            if not isinstance(custom, dict):
+                raise ValueError("自定义书签格式无效")
+            for href, overrides in custom.items():
+                if (not href or len(href) > 8192 or not isinstance(overrides, dict)
+                        or any(k not in limits or not isinstance(v, str) or len(v) > limits[k]
+                               for k, v in overrides.items())):
+                    raise ValueError("自定义书签内容无效")
+                if "image" in overrides and not re.fullmatch(
+                    r"data:image/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}", overrides["image"]
+                ):
+                    raise ValueError("自定义图标格式无效")
         if field == "category-layout":
             layout = json.loads(value)
             if not isinstance(layout, dict) or any(

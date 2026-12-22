@@ -3,8 +3,8 @@
 const bookmarkPreferences = (() => {
   const keys = [
     "bm-pins", "bm-skin", "bm-icon", "bm-layout", "bm-motion", "bm-fx", "bm-trail", "bm-sky",
-    "bm-focus", "bm-card-density", "bm-trail-size", "bm-sky-size", "bm-sky-count",
-    "bm-appearance-presets", "bm-category-layout", "bm-city"
+    "bm-focus", "bm-weather-visible", "bm-card-density", "bm-trail-size", "bm-sky-size", "bm-sky-count",
+    "bm-appearance-presets", "bm-category-layout", "bm-city", "bm-custom", "bm-organizer", "bm-advanced"
   ];
   // The current category (bm-folder) stays per browser: switching it in one tab must not
   // conflict with other open tabs or turn every click into a disk snapshot.
@@ -131,7 +131,7 @@ const bookmarkPreferences = (() => {
       if (!pending && !rejected.size) removeDraft(draftKey);
       announce(rejected.size
         ? `有 ${rejected.size} 项旧配置无效，未迁移；其余配置已保存。请先导出当前配置留存，再调整无效选项。`
-        : pending ? "配置尚未保存…" : "置顶与外观已保存到本机。", rejected.size > 0);
+        : pending ? "配置尚未保存…" : "主页配置已保存到本机。", rejected.size > 0);
     }).catch(failure => {
       // A lost response might already have committed. Do not retry against an unknown state.
       for (const key in changes) dirty.add(key);
