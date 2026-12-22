@@ -12,6 +12,7 @@ initBookmarkMenu(recordVisit, initBookmarkEditor());
 initWindowState();
 initPointerEffects();
 initAppearance();
+initAppearancePresets();
 initAdvanced();
 initWallpaper();
 initLayoutDensity();
@@ -20,7 +21,6 @@ initWeatherControls();
 initUpdate();
 initBookmarkSync();
 initEffects();
-initAppearancePresets();
 initClock();
 initWeatherRefresh();
 if (!ITEMS.length) {

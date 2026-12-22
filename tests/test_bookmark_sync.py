@@ -271,12 +271,33 @@ class BookmarkSyncHTTPTests(TestCase):
             browser_file = profile / "Bookmarks"
             source = json.dumps({"roots": {"bookmark_bar": {"type": "folder", "name": "书签栏", "children": [{"type": "url", "name": "同步测试", "url": "https://example.com"}]}}}, ensure_ascii=False)
             browser_file.write_text(source, encoding="utf-8")
-            with patch.dict(os.environ, {"LOCALAPPDATA": str(root / "profiles")}), patch.object(settings, "SRC", data_dir / "bookmarks.html"), patch.object(settings, "DATA_JS", web / "data.js"):
+            with (patch.dict(os.environ, {"LOCALAPPDATA": str(root / "profiles")}),
+                  patch.object(settings, "SRC", data_dir / "bookmarks.html"),
+                  patch.object(settings, "DATA_JS", web / "data.js"),
+                  patch.object(sys.stdout, "write", side_effect=BrokenPipeError)):
                 code, result = self.post()
             self.assertEqual(code, 200)
             self.assertEqual(result["count"], 1)
             self.assertIn("同步测试", (web / "data.js").read_text(encoding="utf-8"))
             self.assertEqual(browser_file.read_text(encoding="utf-8"), source)
+
+    def test_direct_sync_rejects_empty_input_and_rolls_back_if_publication_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with (patch.object(settings, "SRC", root / "bookmarks.html"),
+                  patch.object(settings, "DATA_JS", root / "data.js"),
+                  patch.object(browser_sync, "edge_bookmarks_file", return_value=("Default", root / "Bookmarks")),
+                  patch.object(browser_sync, "parse_chrome", return_value=[]) as parse):
+                bookmark_store.install_bookmarks('<a href="https://old.example/">old</a>')
+                before = settings.SRC.read_bytes(), settings.DATA_JS.read_bytes()
+                with self.assertRaises(ValueError):
+                    browser_sync.sync_edge()
+                self.assertEqual((settings.SRC.read_bytes(), settings.DATA_JS.read_bytes()), before)
+                parse.return_value = bookmark_store.parse_html('<a href="https://new.example/">new</a>')
+                with patch.object(bookmark_store, "write_data", side_effect=PermissionError):
+                    with self.assertRaises(PermissionError):
+                        browser_sync.sync_edge()
+                self.assertEqual((settings.SRC.read_bytes(), settings.DATA_JS.read_bytes()), before)
 
     def test_macos_offers_existing_chrome_and_safari_implementation(self):
         with patch.object(sys, "platform", "darwin"), patch.object(browser_sync, "supported_sync_browsers", return_value=["chrome", "safari", "html"]), patch.object(browser_sync, "sync_safari", return_value=[{}]) as safari:

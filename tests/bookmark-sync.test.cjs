@@ -427,6 +427,25 @@ test('同步帮助的重启入口也须确认，取消后保留同步弹框和�
   assert.equal(app.reloads, 0);
 });
 
+test('旧书签损坏时提示无法比较，确认后不把全部导入项标为新增', async () => {
+  const app = fixture({ route(url) {
+    if (url.endsWith('/preview')) return response({
+      ok: true, count: 1, dropped: 0, token: 'recover', incoming: [{ href: 'https://new.example/' }]
+    });
+    return response({ ok: true, browsers: ['chrome'], preview: true, count: 1 });
+  } });
+  await app.open();
+  await app.submit();
+  assert.match(app.elements.get('bookmarkSyncStatus').textContent, /无法比较/);
+  assert.match(app.elements.get('bookmarkSyncStatus').textContent, /原文件.*无法直接恢复/);
+  assert.equal(app.elements.get('bookmarkDiff').children.length, 1);
+  assert.equal(app.reloads, 0);
+  await app.submit();
+  assert.equal(JSON.parse(app.requests.at(-1).options.body).token, 'recover');
+  assert.deepEqual(JSON.parse(app.storage.get('bm-new')).urls, []);
+  assert.equal(app.reloads, 1);
+});
+
 test('支持预览时先查看差异，确认提交同一快照并记录新增网址', async () => {
   const href = 'https://example.org/';
   const app = fixture({ route(url) {

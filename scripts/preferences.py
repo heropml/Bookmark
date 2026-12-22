@@ -83,6 +83,8 @@ def validate(values):
             styles, spaces = config.get("styles", {}), config.get("spaces", {})
             if not isinstance(styles, dict) or not isinstance(spaces, dict):
                 raise ValueError("工作空间或分类配置无效")
+            if any(not name.strip() for name in (*spaces, *styles)):
+                raise ValueError("工作空间名称或分类路径不能为空")
             for group in [config.get("hidden", []), config.get("folders", []), *spaces.values()]:
                 if not isinstance(group, list) or any(not isinstance(entry, str) or not entry for entry in group):
                     raise ValueError("工作空间或隐藏列表无效")

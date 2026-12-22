@@ -115,6 +115,27 @@ test('当前分类分别保存，刷新沿用顺序，源数据和置顶顺序�
   assert.equal(app.run('JSON.stringify(pinnedUrls)'), initialPins);
 });
 
+test('工作空间内移动和恢复默认顺序都保留不可见分类的位置', () => {
+  const app = fixture({ preferences: { '': { order: ['C', 'B', 'A'], width: 'large' } } });
+  app.run('organizer = { visible: item => item.group !== "B", fresh: new Set() }; render()');
+  app.edit();
+  assert.deepEqual(app.order(), ['C', 'A']);
+  assert.equal(app.run('moveCategory("A", -1)'), true);
+  assert.deepEqual(app.saved()[''], { order: ['A', 'B', 'C'], width: 'large' });
+  app.run('reorderCategory("C", "A"); resetCategoryOrder()');
+  assert.deepEqual(app.order(), ['A', 'C']);
+  assert.deepEqual(fixture({ preferences: app.saved() }).order(), ['A', 'B', 'C']);
+});
+
+test('子分类恢复默认顺序时，隐藏分类仍保留原位置', () => {
+  const items = ['A', 'B', 'C'].flatMap(name => books('G', 1, 'G/' + name));
+  const app = fixture({ items, folder: 'G', preferences: { G: { order: ['G/B', 'G/C', 'G/A'] } } });
+  app.run('organizer = { visible: item => item.path !== "G/B", fresh: new Set() }; render()');
+  app.edit();
+  assert.equal(app.run('resetCategoryOrder()'), true);
+  assert.deepEqual(app.saved().G.order, ['G/B', 'G/A', 'G/C']);
+});
+
 test('旧分类消失后忽略，新分类按导入顺序追加；只读取时不会覆盖旧保存记录', () => {
   const saved = { '': { order: ['C', 'missing', 'C', 'A'] } };
   const app = fixture({ preferences: saved, items: [...books('A', 2), ...books('B', 2), ...books('C', 2), ...books('D', 2)] });

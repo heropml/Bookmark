@@ -581,6 +581,74 @@ class LibraryToolsTests(ServiceTestCase):
             self.assertEqual(len(self.post("tools", {"action": "duplicates"})[1]["extra"]), 1)
             read.assert_called_once()
 
+    def test_preview_detects_same_size_replacement_with_preserved_timestamp(self):
+        store, sync = bookmark_server.bookmark_store, bookmark_server.browser_sync
+        source = self.web.parent / "bookmarks.html"
+        def export(name):
+            return f'<a href="https://example.org/{name}">{name}</a>'
+        with (patch.object(settings, "SRC", source), patch.object(settings, "DATA_JS", self.web / "data.js"),
+              patch.object(sync, "supported_sync_browsers", return_value=["html"]),
+              patch.object(sync, "preview_source", return_value=export("C"))):
+            source.write_text(export("A"), encoding="utf-8")
+            stamp = source.stat()
+            self.assertEqual(store.source_items()[0]["title"], "A")
+            _, first = self.post("preview", {"browser": "html"})
+            source.write_text(export("B"), encoding="utf-8")
+            os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            request = {"browser": "html", "confirmed": True, "token": first["token"]}
+            self.assertEqual(self.post("sync", request)[0], 409)
+            self.assertEqual(source.read_text(encoding="utf-8"), export("B"))
+            _, second = self.post("preview", {"browser": "html"})
+            self.assertEqual(second["changes"]["removed"][0]["title"], "B")
+            self.assertEqual(store.source_items()[0]["title"], "B")
+            self.assertEqual(self.post("sync", {**request, "token": second["token"]})[0], 200)
+
+    def test_preview_with_corrupt_source_preserves_bytes_and_other_backups(self):
+        store = bookmark_server.bookmark_store
+        sync = bookmark_server.browser_sync
+        source = self.web.parent / "bookmarks.html"
+        data = self.web / "data.js"
+        new = '<a href="https://new.example/">New</a>' * 2
+        with (patch.object(settings, "SRC", source), patch.object(settings, "DATA_JS", data),
+              patch.object(sync, "supported_sync_browsers", return_value=["html"]),
+              patch.object(sync, "preview_source", return_value=new) as read):
+            source.write_bytes(b'<a href="https://old.example/">Old</a>')
+            store.backup_bookmarks()
+            source.write_bytes(b"\xff")
+            status, result = self.post("preview", {"browser": "html"})
+            self.assertEqual(status, 200)
+            self.assertEqual([item["title"] for item in result["incoming"]], ["New"])
+            self.assertEqual(result["dropped"], 1)
+            self.assertEqual(source.read_bytes(), b"\xff")
+            self.assertIn(b"private", data.read_bytes())
+            self.assertEqual(len(store.backup_files()), 1)
+            request = {"browser": "html", "confirmed": True, "token": result["token"]}
+            source.write_bytes(b"\xfe\xff")
+            self.assertEqual(self.post("sync", request)[0], 409)
+            read.return_value = "<html></html>"
+            self.assertEqual(self.post("preview", {"browser": "html"})[0], 422)
+            read.return_value = new
+            request["token"] = self.post("preview", {"browser": "html"})[1]["token"]
+            self.assertEqual(self.post("sync", request)[0], 200)
+            self.assertEqual(source.read_text(encoding="utf-8"), new)
+            self.assertEqual(data.read_bytes().count(b"new.example/"), 1)
+            self.assertIn(b"\xfe\xff", [path.read_bytes() for path in store.backup_files()])
+            self.assertEqual([backup["count"] for backup in store.bookmark_backups()], [1])
+
+    def test_broken_log_pipe_does_not_turn_successful_sync_into_a_network_error(self):
+        sync = bookmark_server.browser_sync
+        source = self.web.parent / "bookmarks.html"
+        source.write_bytes(b'<a href="https://old.example/">Old</a>')
+        with (patch.object(settings, "SRC", source), patch.object(settings, "DATA_JS", self.web / "data.js"),
+              patch.object(sync, "supported_sync_browsers", return_value=["html"]),
+              patch.object(sync, "preview_source", return_value='<a href="https://new.example/">New</a>')):
+            _, result = self.post("preview", {"browser": "html"})
+            with patch.object(sys.stdout, "write", side_effect=BrokenPipeError):
+                status, _ = self.post("sync", {"browser": "html", "confirmed": True, "token": result["token"]})
+            self.assertEqual(status, 200)
+            self.assertIn(b"new.example", source.read_bytes())
+            self.assertIn(b"new.example", settings.DATA_JS.read_bytes())
+
     def test_link_check_requires_same_origin_and_saved_bookmark(self):
         href = "https://example.org/"
         with (patch.object(bookmark_server.bookmark_store, "source_items", return_value=[{"href": href}]),
@@ -595,7 +663,7 @@ class LibraryToolsTests(ServiceTestCase):
         with patch.object(site_icons, "SITE_ICON_DIR", self.web):
             for suffix in ("", ".miss"):
                 (self.web / ("a" * 40 + suffix)).write_bytes(b"test")
-            self.assertEqual(site_icons.manage_cache(), {"count": 2, "bytes": 8})
+            self.assertEqual(site_icons.manage_cache(), {"count": 1, "bytes": 4, "misses": 1})
             self.assertEqual(site_icons.cache_revision(), "")
             _, result = self.post("tools", {"action": "clear"})
             self.assertTrue(result["iconRevision"])
@@ -605,6 +673,18 @@ class LibraryToolsTests(ServiceTestCase):
 
 
 class LinkStatusTests(TestCase):
+    def test_ipv6_literal_keeps_all_hextets_and_uses_the_scheme_port(self):
+        host = "2606:4700:4700::1111"
+        for scheme, port, cls in (("http", 80, http.client.HTTPConnection), ("https", 443, http.client.HTTPSConnection)):
+            for suffix in ("", f":{port}"):
+                with (self.subTest(scheme=scheme, suffix=suffix),
+                      patch.object(site_icons.socket, "getaddrinfo", return_value=[(0, 0, 0, "", (host, port))]) as resolve,
+                      patch.object(cls, "request") as request,
+                      patch.object(cls, "getresponse", return_value=SimpleNamespace(status=200))):
+                    self.assertEqual(site_icons.check_bookmark(f"{scheme}://[{host}]{suffix}/docs"), "正常")
+                    resolve.assert_called_once_with(host, port, type=site_icons.socket.SOCK_STREAM)
+                    request.assert_called_once_with("HEAD", "/docs", headers={"Connection": "close"})
+
     def test_check_falls_back_to_next_validated_ip_without_repeating_head(self):
         ips = ["2606:4700:4700::1111", "1.1.1.1"]
         addresses = [(0, 0, 0, "", (ip, 80)) for ip in ips]

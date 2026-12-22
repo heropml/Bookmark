@@ -114,7 +114,7 @@ function saveCategoryPreference(preference) {
   next.set(scope, preference);
   try { bookmarkStorage.setItem(CATEGORY_LAYOUT_KEY, JSON.stringify(Object.fromEntries(next))); }
   catch (error) {
-    setLibraryStatus("无法保存分类排列，请查看配置保存提示。");
+    setLibraryStatus("无法保存分类排列。" + error.message);
     return false;
   }
   categoryPreferences.set(scope, preference);
@@ -126,6 +126,21 @@ function focusCategoryHandle(name) {
   handle?.focus({ preventScroll: true });
 }
 
+function saveVisibleCategoryOrder(order) {
+  // Workspaces and hidden folders filter the view, but all share one order per folder.
+  const all = [...new Set(ITEMS.filter(inFolder).map(sectionKey))];
+  const visible = new Set(categoryOriginalOrder);
+  const preference = { ...categoryPreferences.get(activeFolder()) };
+  if (!order && all.length === visible.size) {
+    delete preference.order;
+  } else {
+    const replacement = order || categoryOriginalOrder;
+    let index = 0;
+    preference.order = orderedCategories(all).map(name => visible.has(name) ? replacement[index++] : name);
+  }
+  return saveCategoryPreference(preference);
+}
+
 function reorderCategory(source, target, after = false) {
   if (!canArrangeCategories()) return false;
   const order = orderedCategories(categoryOriginalOrder);
@@ -133,7 +148,7 @@ function reorderCategory(source, target, after = false) {
   const next = order.filter(name => name !== source);
   next.splice(next.indexOf(target) + (after ? 1 : 0), 0, source);
   if (next.every((name, index) => name === order[index])) return false;
-  if (!saveCategoryPreference({ ...categoryPreferences.get(activeFolder()), order: next })) return false;
+  if (!saveVisibleCategoryOrder(next)) return false;
   render();
   focusCategoryHandle(source);
   setLibraryStatus("分类顺序已保存", true);
@@ -150,9 +165,7 @@ function moveCategory(name, step) {
 
 function resetCategoryOrder() {
   if (!canArrangeCategories()) return false;
-  const next = { ...categoryPreferences.get(activeFolder()) };
-  delete next.order;
-  if (!saveCategoryPreference(next)) return false;
+  if (!saveVisibleCategoryOrder(null)) return false;
   render();
   document.getElementById("categoryDone").focus();
   setLibraryStatus("已恢复当前分类的默认顺序", true);

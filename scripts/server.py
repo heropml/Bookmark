@@ -135,7 +135,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(settings.WEB_ROOT), **kwargs)
 
     def log_message(self, fmt, *args):
-        print("[%s] %s" % (self.log_date_time_string(), fmt % args))
+        bookmark_store.log("[%s] %s" % (self.log_date_time_string(), fmt % args))
 
     def log_error(self, fmt, *args):
         # Browsers keep idle connections open; closing them after `timeout` is routine.
@@ -314,7 +314,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/__bookmarks/backups":
             try:
-                self.send_json(200, {"backups": bookmark_store.bookmark_backups()})
+                self.send_json(200, {"backups": bookmark_store.bookmark_backups(include_unavailable=True)})
             except (OSError, ValueError, UnicodeError):
                 self.send_json(500, {"ok": False, "message": "无法读取书签备份，请检查目录权限。"})
             return
@@ -675,16 +675,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if preview:
                 text = browser_sync.preview_source(browser)
-                version = bookmark_store.source_version()
-                result = bookmark_store.bookmark_changes(text)
+                snapshot = bookmark_store.source_snapshot()
+                result = bookmark_store.bookmark_changes(text, snapshot=snapshot)
                 token = uuid.uuid4().hex
-                self.server.pending_import = (token, browser, version, time.monotonic() + 600, text)
+                self.server.pending_import = (token, browser, snapshot[0], time.monotonic() + 600, text)
                 self.send_json(200, {"ok": True, "token": token, **result})
                 return
             if "token" in data:
                 pending = getattr(self.server, "pending_import", None)
-                if (not pending or pending[:3] != (data["token"], browser, bookmark_store.source_version())
-                        or time.monotonic() > pending[3]):
+                if (not pending or pending[:2] != (data["token"], browser) or time.monotonic() > pending[3]
+                        or pending[2] != bookmark_store.source_version()):
                     self.send_json(409, {"ok": False, "message": "预览已过期或书签有变化，请重新预览。"})
                     return
                 self.server.pending_import = None

@@ -9,9 +9,13 @@ const advancedRanges = {
   weight: ["标题字重", 300, 900, 600, "", 50]
 };
 const advancedToggles = {
-  dayNight: "自动昼夜 · 07:00 至 19:00 使用浅色",
-  minimal: "极简模式 · 隐藏时钟、日期、天气和版本",
-  power: "低功耗 · 暂停动画、轮播与毛玻璃"
+  dayNight: ["自动昼夜", "07:00 至 19:00 使用浅色主题"],
+  minimal: ["极简模式", "隐藏时钟、日期、天气和版本号"],
+  power: ["低功耗模式", "暂停动画、壁纸轮播和毛玻璃效果"]
+};
+const accentChoices = {
+  "": "跟随主题", "#36b89a": "青绿", "#38bdf8": "天蓝", "#a78bfa": "淡紫",
+  "#fb7185": "玫红", "#f5a642": "琥珀"
 };
 const fontChoices = {
   system: ["系统默认", "system-ui, sans-serif"],
@@ -54,8 +58,8 @@ function initAdvanced() {
   section.className = "appearance-group";
   section.id = "advanced";
   section.dataset.settingPanel = "advanced";
-  section.dataset.title = "高级自定义";
-  section.dataset.description = "即时预览，可在「外观方案」中保存。未调整的项目沿用主题。";
+  section.dataset.title = "高级设置";
+  section.dataset.description = "未调整的项目沿用主题。可在「外观方案」中保存当前设置。";
   section.hidden = true;
   const trigger = document.createElement("button");
   trigger.type = "button";
@@ -65,17 +69,29 @@ function initAdvanced() {
   trigger.setAttribute("aria-expanded", "false");
   trigger.innerHTML = `<span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
       <path d="M10 13h32M10 24h32M10 35h32" opacity=".55"/><g fill="var(--bg)"><circle cx="21" cy="13" r="4"/><circle cx="35" cy="24" r="4"/><circle cx="16" cy="35" r="4"/></g></svg></span>
-      <span class="appearance-category-copy"><b>高级自定义</b><small>配色、卡片、字体与节能</small></span><span class="appearance-category-arrow">›</span>`;
-  appearanceCategories.querySelector('[data-setting="skin"]').after(trigger);
-  section.innerHTML = `<div class="studio-line">
-    <label>强调色 <input type="color" data-field="accent" data-setting-focus></label>
-    <label>字体 <select data-field="font"><option value="">跟随主题</option>${Object.entries(fontChoices).map(([key,[label]]) => `<option value="${key}">${label}</option>`).join("")}</select></label>
+      <span class="appearance-category-copy"><b>${section.dataset.title}</b><small>配色、卡片、字体与节能</small></span>
+      <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+  appearanceCategories.append(trigger);
+  const fonts = { "": ["跟随主题", "inherit"], ...fontChoices };
+  section.innerHTML = `<div class="fine-colors" role="group" aria-label="强调色">
+      <span>强调色</span>
+      <div class="fine-swatches">
+        ${Object.entries(accentChoices).map(([color, label]) =>
+          `<input type="radio" name="advancedAccent" data-field="accent" aria-label="${label}" title="${label}" value="${color}" style="--swatch:${color || 'var(--theme-swatch)'}">`).join("")}
+        <label class="fine-picker" title="自定义颜色"><input type="color" data-field="accent" aria-label="自定义颜色"></label>
+      </div>
     </div>
+    <div class="fine-fonts" role="radiogroup" aria-label="字体"><span>字体</span>
+      <div>${Object.entries(fonts).map(([key, [label, family]]) =>
+        `<label><input type="radio" name="advancedFont" value="${key}" data-field="font"><span style="font-family:${family.replaceAll('"', '&quot;')}">${label}</span></label>`).join("")}</div>
+    </div>
+    <div class="fine-ranges">
     ${Object.entries(advancedRanges).map(([key, [label,min,max,,,step]]) =>
       `<label class="fine-range">${label}<input type="range" min="${min}" max="${max}" step="${step || 1}" data-field="${key}"><output></output></label>`).join("")}
-    <div class="fine-toggles">${Object.entries(advancedToggles).map(([key, label]) =>
-      `<label><input type="checkbox" data-field="${key}">${label}</label>`).join("")}</div>
-    <button type="button" class="library-button">恢复主题默认值</button>
+    </div>
+    <div class="fine-toggles">${Object.entries(advancedToggles).map(([key, [label, detail]]) =>
+      `<label><span>${label}</span><small>${detail}</small><input type="checkbox" role="switch" data-field="${key}"></label>`).join("")}</div>
+    <div class="fine-reset"><button type="button" class="library-button">全部恢复默认</button></div>
     <p role="status"></p>`;
   appearancePanel.querySelector(".appearance-body").append(section);
   const inputs = [...section.querySelectorAll("[data-field]")];
@@ -107,15 +123,17 @@ function initAdvanced() {
     for (const input of inputs) {
       const key = input.dataset.field;
       const field = next[key];
-      if (input.type === "checkbox") input.checked = !!field;
+      if (input.type === "radio") {
+        input.checked = input.value === (field || "").toLowerCase();
+      } else if (input.type === "checkbox") input.checked = !!field;
       else if (input.type === "range") {
-        const [, , , initial, unit] = advancedRanges[key];
+        const [, min, max, initial, unit] = advancedRanges[key];
         input.value = field ?? initial;
+        input.style.setProperty("--progress", (input.value - min) * 100 / (max - min) + "%");
         input.nextElementSibling.textContent = field === undefined ? "默认" : field + unit;
-      } else if (key === "font") {
-        input.value = field || "";
       } else {
         input.value = field || "#70c4ff";
+        input.parentElement.classList.toggle("custom", !!field && !Object.hasOwn(accentChoices, field.toLowerCase()));
       }
     }
     syncTheme();

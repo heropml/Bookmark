@@ -11,6 +11,7 @@ by the modules beside it:
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 import time
@@ -92,6 +93,18 @@ def local_url() -> str:
     return f"http://127.0.0.1:{port}/index.html?v={version}"
 
 
+def run_bookmark_command(label, action, *args):
+    """Keep expected input errors concise without hiding failures during publication."""
+    try:
+        action(*args)
+    except bookmark_store.BookmarkSourceError as error:
+        raise SystemExit(f"{label}失败，{error}") from None
+    except json.JSONDecodeError:
+        raise SystemExit(f"{label}失败，浏览器书签文件格式有误。") from None
+    except UnicodeDecodeError:
+        raise SystemExit(f"{label}失败，书签文件编码无效，请使用 UTF-8 编码。") from None
+
+
 def main():
     args = sys.argv[1:]
     if args and args[0] == "--serve":
@@ -100,6 +113,9 @@ def main():
         return
     if args and args[0] == "--url":
         # For launchers that open their own browser window: print the address only.
+        if "--prepare" in args:
+            with contextlib.redirect_stdout(sys.stderr):
+                bookmark_store.build_if_stale()
         print(local_url())
         return
     if "--replace" in args:
@@ -115,7 +131,6 @@ def main():
             print(f"not found: {path}")
             return
         bookmark_store.replace_src(path)
-        bookmark_store.build()
         return
 
     if "--sync-chrome" in args:
@@ -123,17 +138,17 @@ def main():
         profile = None
         if idx + 1 < len(args) and not args[idx + 1].startswith("-"):
             profile = args[idx + 1]
-        browser_sync.sync_chrome(profile)
+        run_bookmark_command("同步 Chrome 书签", browser_sync.sync_chrome, profile)
     elif "--sync-edge" in args:
         idx = args.index("--sync-edge")
         profile = None
         if idx + 1 < len(args) and not args[idx + 1].startswith("-"):
             profile = args[idx + 1]
-        browser_sync.sync_edge(profile)
+        run_bookmark_command("同步 Edge 书签", browser_sync.sync_edge, profile)
     elif "--sync-safari" in args:
-        browser_sync.sync_safari()
+        run_bookmark_command("同步 Safari 书签", browser_sync.sync_safari)
     elif "--build" in args:
-        bookmark_store.build()
+        run_bookmark_command("生成书签数据", bookmark_store.build)
     else:
         bookmark_store.build_if_stale()
     if "--build" in args:

@@ -21,13 +21,18 @@ function fixture({ layout = 'board', folder = '', items, pins = [], location, cu
       addEventListener: (name, handler) => handlers.set(id + ':' + name, handler) });
     return elements.get(id);
   };
+  const bookmarkStorage = vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, '../web/js/preferences.js'), 'utf8') + '\nbookmarkStorage', {
+      TextEncoder, location: { protocol: 'file:' }, Event: class {},
+      window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener() {} },
+      localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }
+    });
   const context = vm.createContext({
     ...(location ? { location } : {}),
     TextEncoder, window: { BOOKMARKS: books, BOOKMARK_PREFERENCES: { iconRevision } },
-    bookmarkPreferences: { exportDocument: () => ({ values: Object.fromEntries(storage) }) },
+    bookmarkStorage,
     document: { documentElement: { dataset: { layout, fx: 'off' } },
       body: { classList: { toggle() {} } }, getElementById: element, querySelectorAll: () => [] },
-    bookmarkStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     matchMedia: () => ({ matches: false }), setTimeout: callback => { callback(); return 1; }, clearTimeout() {}
   });
   for (const file of ['config.js', 'bookmarks.js', 'bookmark-layouts.js', 'category-arrangement.js']) {
@@ -49,6 +54,19 @@ function fixture({ layout = 'board', folder = '', items, pins = [], location, cu
   };
 }
 const cardCount = html => (html.match(/<a class="card"/g) || []).length;
+
+test('英文书签的中文备注可按全拼和首字母搜索，删除备注后同步更新', () => {
+  const app = fixture({ items: [{ title: 'Doc', href: 'https://doc.test/', host: 'doc.test', group: 'Tools', path: 'Tools' }] });
+  app.run(fs.readFileSync(path.join(__dirname, '../web/js/pinyin.js'), 'utf8'));
+  app.run('saveBookmarkCustom(ITEMS[0].href, {note:"开发"})');
+  for (const term of ['开发', 'kaifa', 'kf']) {
+    app.search(term);
+    assert.equal(cardCount(app.html()), 1);
+  }
+  app.run('saveBookmarkCustom(ITEMS[0].href, {})');
+  app.search('kaifa');
+  assert.equal(cardCount(app.html()), 0);
+});
 
 test('十六种布局保留原九种顺序并追加七种结构', () => {
   const app = fixture();
@@ -648,6 +666,18 @@ test('置顶可向前或向后排序，刷新后沿用保存顺序，不改变�
   assert.deepEqual(order, [urls[1], urls[0], urls[2]]);
   assert.match(html, /draggable="true"/);
   assert.doesNotMatch(app.html(), /draggable="true"/);
+});
+
+test('工作空间内移动置顶只交换可见位置，往返不改变隐藏和暂缺的书签', () => {
+  const urls = [0, 1, 999, 2].map(i => 'https://example.com/tool/' + i);
+  const app = fixture({ pins: urls });
+  app.context.urls = urls;
+  app.run('organizer = { visible: item => item.href !== urls[1], fresh: new Set() }; render()');
+  assert.equal(app.run('reorderPinnedBookmark(urls[1], urls[0], false)'), false);
+  assert.equal(app.run('reorderPinnedBookmark(urls[3], urls[0], false)'), true);
+  assert.deepEqual(JSON.parse(app.storage.get('bm-pins')), [urls[3], urls[1], urls[2], urls[0]]);
+  assert.equal(app.run('reorderPinnedBookmark(urls[3], urls[0], true)'), true);
+  assert.deepEqual(JSON.parse(app.storage.get('bm-pins')), urls);
 });
 
 test('无效目标、未改变顺序和存储失败均保留原置顶顺序', () => {

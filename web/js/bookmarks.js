@@ -10,7 +10,7 @@ function applyBookmarkCustom(item, custom = {}) {
   item.image = custom.image || "";
   item.search = [item.title, item.originalTitle, item.note, item.tags, item.href, item.path, item.group, item.host].join(" ").toLowerCase();
   if (typeof pinyinSearch === "function" && /[\u4e00-\u9fff]/.test(item.search)) {
-    item.search += " " + pinyinSearch([item.title, item.originalTitle, item.tags, item.path].join(" ").toLowerCase());
+    item.search += " " + pinyinSearch([item.title, item.originalTitle, item.tags, item.note, item.path].join(" ").toLowerCase());
   }
   return item;
 }
@@ -49,14 +49,7 @@ function saveCustomMap(next) {
 function saveLibraryValue(key, data) {
   const urls = key === "bm-pins" ? data : key === "bm-custom" ? Object.keys(data) : [];
   if (urls.some(url => !url || url.length > 8192)) throw Error("书签地址为空或过长，无法保存。");
-  const value = JSON.stringify(data);
-  const values = { ...bookmarkPreferences.exportDocument().values, [key]: value };
-  // Python's JSON encoder adds a space after each colon and comma in the outer object.
-  const bytes = new TextEncoder().encode(JSON.stringify(values)).length + 2 * Object.keys(values).length - 1;
-  if (bytes > 512 * 1024) {
-    throw Error("主页配置超过 512 KB，请改用文字图标或精简备注。");
-  }
-  bookmarkStorage.setItem(key, value);
+  bookmarkStorage.setItem(key, JSON.stringify(data));
 }
 
 const ITEMS = (window.BOOKMARKS || []).map((it) => {
@@ -560,6 +553,9 @@ function pickFolder(e) {
 }
 
 const itemsByUrl = new Map(ITEMS.map(item => [item.href, item]));
+function visiblePins() {
+  return pinnedUrls.map(url => itemsByUrl.get(url)).filter(item => item && (!organizer || organizer.visible(item)));
+}
 function renderLibraryChrome(count) {
   const title = document.getElementById("libraryTitle");
   if (!title) return;
@@ -573,7 +569,7 @@ function renderLibraryChrome(count) {
   local.textContent = state.folder ? `仅 ${state.folder.split("/").pop()}` : "当前分类";
   local.setAttribute("aria-pressed", String(state.searchLocal));
   const shelf = document.getElementById("pinnedShelf");
-  const pinned = pinnedUrls.map(url => itemsByUrl.get(url)).filter(item => item && (!organizer || organizer.visible(item)));
+  const pinned = visiblePins();
   shelf.hidden = searching || pinned.length === 0;
   document.getElementById("pinnedCount").textContent = String(pinned.length);
   // The shelf is hidden while searching, so typing does not rebuild its cards.
@@ -590,9 +586,12 @@ function setLibraryStatus(text, transient = false) {
 }
 
 function reorderPinnedBookmark(source, target, after) {
-  if (source === target || !pinnedUrls.includes(source) || !pinnedUrls.includes(target)) return false;
-  const next = pinnedUrls.filter(url => url !== source);
-  next.splice(next.indexOf(target) + (after ? 1 : 0), 0, source);
+  const visible = new Set(visiblePins().map(item => item.href));
+  if (source === target || !visible.has(source) || !visible.has(target)) return false;
+  const order = [...visible].filter(url => url !== source);
+  order.splice(order.indexOf(target) + (after ? 1 : 0), 0, source);
+  let index = 0;
+  const next = pinnedUrls.map(url => visible.has(url) ? order[index++] : url);
   if (next.every((url, index) => url === pinnedUrls[index])) return false;
   try { bookmarkStorage.setItem("bm-pins", JSON.stringify(next)); }
   catch (error) {

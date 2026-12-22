@@ -13,9 +13,16 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
+class BookmarkSourceError(ValueError):
+    """An input validation error that can be shown directly to the user."""
+
+
 def host_of(href: str) -> str:
     # Drop "user:password@" so credentials are neither shown nor sent to icon services.
-    host = urlparse(href).netloc.rpartition("@")[2].lower()
+    try:
+        host = urlparse(href).netloc.rpartition("@")[2].lower()
+    except ValueError as error:
+        raise BookmarkSourceError("书签文件格式或网址有误，请检查后重试。") from error
     if host.startswith("www."):
         host = host[4:]
     return host
@@ -125,7 +132,7 @@ def dedupe_items(items: list[dict]) -> tuple[list[dict], int]:
 
 def parse_chrome(path: Path) -> list[dict]:
     document = json.loads(path.read_text(encoding="utf-8"))
-    roots = document.get("roots")
+    roots = document.get("roots") if isinstance(document, dict) else None
     if not isinstance(roots, dict):
         raise SystemExit(f"invalid Chrome bookmarks file: {path}")
     items = []

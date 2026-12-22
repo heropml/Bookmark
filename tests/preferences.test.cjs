@@ -12,6 +12,7 @@ function fixture({ snapshot, cache = {}, failure, local = true, storageDenied = 
   const handlers = {};
   let timer = 0;
   const context = vm.createContext({
+    TextEncoder,
     location: { protocol: local ? 'http:' : 'https:', hostname: local ? '127.0.0.1' : 'example.com' },
     window: { BOOKMARK_PREFERENCES: snapshot, dispatchEvent() {},
       addEventListener: (type, action) => { handlers[type] = action; } },
@@ -39,6 +40,56 @@ function fixture({ snapshot, cache = {}, failure, local = true, storageDenied = 
   return { api: vm.runInContext('bookmarkPreferences', context), store: vm.runInContext('bookmarkStorage', context),
     saved, calls, handlers, timers };
 }
+
+test('整套方案按最终大小校验，超限后不排队，成功时只发送一次请求', async () => {
+  const original = { 'bm-appearance-presets': JSON.stringify(['x'.repeat(524180)]), 'bm-skin': 'snow' };
+  const { api, store, calls } = fixture({ snapshot: { exists: true, values: original } });
+  const changes = { 'bm-skin': 'paper', 'bm-advanced': JSON.stringify({ radius: 25, gap: 13, font: 'mono', accent: '#ffffff' }) };
+  assert.throws(() => store.changeMany(changes), /512 KB/);
+  assert.equal(store.getItem('bm-skin'), 'snow');
+  assert.equal(api.status().pending, false);
+  assert.equal(api.drafts().length, 0);
+  store.changeMany({ ...changes, 'bm-appearance-presets': '[]' });
+  await api.flush();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.changes['bm-skin'], 'paper');
+});
+
+test('静态页批量写入中途失败时回滚已写入、已删除和新增的字段', () => {
+  const { store, saved } = fixture({ local: false, cache: { 'bm-skin': 'snow', 'bm-fx': 'on' } });
+  saved.set = function (key, value) {
+    if (key === 'bm-focus') throw Error('denied');
+    return Map.prototype.set.call(this, key, value);
+  };
+  assert.throws(() => store.changeMany({ 'bm-skin': 'paper', 'bm-fx': null, 'bm-layout': 'table', 'bm-focus': 'on' }), /denied/);
+  assert.deepEqual(Object.fromEntries(saved), { 'bm-skin': 'snow', 'bm-fx': 'on' });
+});
+
+test('静态页配置超限后保留原值，精简成功后清除提示', () => {
+  const { api, store } = fixture({ local: false, cache: { 'bm-custom': '{}' } });
+  assert.throws(() => store.setItem('bm-custom', '中'.repeat(180000)), /512 KB/);
+  assert.equal(store.getItem('bm-custom'), '{}');
+  assert.equal(api.status().error, true);
+  store.setItem('bm-custom', '{}');
+  assert.equal(api.status().error, false);
+});
+
+test('分类排列超出配置上限时不改内存和草稿，精简后仍能继续保存', async () => {
+  const values = { 'bm-appearance-presets': JSON.stringify(['中'.repeat(174747)]) };
+  const { api, store, calls, saved } = fixture({ snapshot: { exists: true, values } });
+  const layout = JSON.stringify({ '': { order: ['B', 'A'] } });
+  assert.throws(() => store.setItem('bm-category-layout', layout), /512 KB/);
+  assert.equal(store.getItem('bm-category-layout'), null);
+  assert.equal(saved.has('bm-category-layout'), false);
+  assert.equal(api.status().blocked, false);
+  assert.equal(api.status().pending, false);
+  assert.equal(api.drafts().length, 0);
+  store.setItem('bm-appearance-presets', '[]');
+  store.setItem('bm-category-layout', layout);
+  assert.equal(await api.flush(), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.changes['bm-category-layout'], layout);
+});
 
 test('首次迁移只发送已有设置，保留置顶顺序且不写入默认值', async () => {
   const values = { 'bm-pins': '["https://b/","https://a/"]', 'bm-skin': 'celadon' };

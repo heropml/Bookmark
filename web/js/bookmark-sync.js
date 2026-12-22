@@ -49,8 +49,9 @@ function initBookmarkSync() {
   }
   function displayPreview(result) {
     const counts = [];
-    for (const [key, label] of Object.entries({added:'新增', removed:'删除', moved:'移动', renamed:'改名'})) {
-      const list = result.changes[key];
+    const groups = result.incoming ? { incoming: '待导入' } : {added:'新增', removed:'删除', moved:'移动', renamed:'改名'};
+    for (const [key, label] of Object.entries(groups)) {
+      const list = result.incoming || result.changes[key];
       counts.push(label + ' ' + list.length);
       if (!list.length) continue;
       const details = document.createElement('details');
@@ -68,7 +69,10 @@ function initBookmarkSync() {
       diff.append(details);
     }
     diff.hidden = false;
-    message(counts.join('  ·  ') + '。同步后共 ' + result.count + ' 个，自动去重 ' + result.dropped + ' 个。');
+    const summary = result.incoming
+      ? '当前文件无法读取或没有书签，无法比较变化。确认后将替换全部书签。原文件会保留在本地备份中，无法直接恢复。'
+      : counts.join('  ·  ') + '。';
+    message(summary + '同步后共 ' + result.count + ' 个，自动去重 ' + result.dropped + ' 个。');
     confirm.textContent = '确认同步';
     preview = result;
     confirm.scrollIntoView({block:'nearest'});
@@ -216,7 +220,7 @@ function initBookmarkSync() {
       const result = await response.json();
       if (!response.ok || !result.ok) throw Object.assign(new Error(result.message || '同步失败，请检查浏览器书签和目录写入权限。'), { result });
       if (inspecting) {
-        if (!result.token || !result.changes) throw Error('无法获取预览。');
+        if (!result.token || (!result.changes && !Array.isArray(result.incoming))) throw Error('无法获取预览。');
         displayPreview(result);
         busy = false;
         menuRestart.disabled = choices.disabled = confirm.disabled = cancel.disabled = close.disabled = false;
@@ -224,7 +228,7 @@ function initBookmarkSync() {
       }
       if (preview) {
         try {
-          bookmarkStorage.setItem('bm-new', JSON.stringify({ time: Date.now(), urls: preview.changes.added.map(item => item.href) }));
+          bookmarkStorage.setItem('bm-new', JSON.stringify({ time: Date.now(), urls: preview.changes?.added.map(item => item.href) || [] }));
         } catch {}
       }
       message(`已同步 ${result.count} 个书签，正在刷新主页。`);

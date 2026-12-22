@@ -178,10 +178,30 @@ const appearancePanel = document.getElementById("appearancePanel");
 const appearanceCategories = document.getElementById("appearanceCategories");
 const appearanceBack = document.getElementById("appearanceBack");
 let appearanceSection = null;
+let loadAppearancePresets;
+let appearanceHoverTimer = null;
+
+function cancelAppearanceHover() {
+  clearTimeout(appearanceHoverTimer);
+  appearanceHoverTimer = null;
+}
+
+function deferAppearanceSection(key) {
+  cancelAppearanceHover();
+  appearanceHoverTimer = setTimeout(() => {
+    appearanceHoverTimer = null;
+    if (!appearanceMenu.hidden && !matchMedia("(max-width: 1000px)").matches) {
+      showAppearanceSection(key, false);
+    }
+  }, 150);
+}
+
 function showAppearanceSection(key, focusTarget = true) {
+  cancelAppearanceHover();
   const previous = appearanceSection;
   const section = key ? appearancePanel.querySelector('[data-setting-panel="' + key + '"]') : null;
   appearanceSection = section ? key : null;
+  if (appearanceSection === "presets" && previous !== "presets") loadAppearancePresets?.();
   for (const group of appearancePanel.querySelectorAll("[data-setting-panel]")) group.hidden = group !== section;
   for (const category of appearanceCategories.querySelectorAll("[data-setting]")) {
     category.setAttribute("aria-expanded", String(category.dataset.setting === appearanceSection));
@@ -195,7 +215,7 @@ function showAppearanceSection(key, focusTarget = true) {
   }
   if (!appearanceMenu.hidden && focusTarget) {
     const target = section
-      ? section.querySelector('.choice[aria-pressed="true"]') || section.querySelector("[data-setting-focus]") || section.querySelector("input")
+      ? section.querySelector('.choice[aria-pressed="true"]') || section.querySelector("[data-setting-focus]") || section.querySelector("input:checked") || section.querySelector("input")
       : appearanceCategories.querySelector('[data-setting="' + (previous || "skin") + '"]');
     if (target) target.focus({ preventScroll: true });
   }
@@ -239,8 +259,22 @@ function initAppearance() {
     if (event.pointerType !== "mouse" || matchMedia("(max-width: 1000px)").matches) return;
     const category = event.target.closest("[data-setting]");
     if (!category || category.contains(event.relatedTarget)) return;
-    showAppearanceSection(category.dataset.setting, false);
+    const key = category.dataset.setting;
+    if (!appearanceSection) showAppearanceSection(key, false);
+    else if (key !== appearanceSection) deferAppearanceSection(key);
   });
+  // 从右侧菜单斜移到左侧详情时，经过其他分类不会切走当前面板。
+  appearanceCategories.addEventListener("pointermove", (event) => {
+    if (appearanceHoverTimer === null || event.pointerType !== "mouse" || event.movementX >= 0) return;
+    const category = event.target.closest("[data-setting]");
+    if (category) deferAppearanceSection(category.dataset.setting);
+  });
+  appearanceCategories.addEventListener("pointerout", (event) => {
+    const category = event.target.closest("[data-setting]");
+    if (category && !category.contains(event.relatedTarget)) cancelAppearanceHover();
+  });
+  appearanceCategories.addEventListener("pointercancel", cancelAppearanceHover);
+  window.addEventListener("blur", cancelAppearanceHover);
   appearanceBack.addEventListener("click", () => showAppearanceSection(null));
   document.getElementById("appearanceClose").addEventListener("click", () => showAppearanceSection(null));
   document.getElementById("appearanceMenuClose").addEventListener("click", () => setAppearanceOpen(false));
@@ -311,6 +345,24 @@ function initLayoutDensity() {
   out.addEventListener("click", () => apply(value - 10));
   increase.addEventListener("click", () => apply(value + 10));
   reset.addEventListener("click", () => apply(100));
+}
+
+async function encodeWallpaper(canvas, sourceType) {
+  const encode = type => new Promise(resolve => canvas.toBlob(resolve, type, .9));
+  const webp = await encode("image/webp");
+  if (webp?.type === "image/webp") return webp;
+  // Browsers without WebP encoding may return PNG. Keep transparency, but compress opaque photos.
+  if (sourceType !== "image/jpeg") {
+    const ctx = canvas.getContext("2d");
+    for (let y = 0; y < canvas.height; y += 128) {
+      const { data } = ctx.getImageData(0, y, canvas.width, Math.min(128, canvas.height - y));
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] !== 255) return webp || encode("image/png");
+      }
+    }
+  }
+  const jpeg = await encode("image/jpeg");
+  return jpeg && (!webp || jpeg.size < webp.size) ? jpeg : webp;
 }
 
 // Image blobs stay in this browser. A wallpaper must never consume the JSON preference quota.
@@ -445,7 +497,7 @@ async function initWallpaper() {
       const blobs = [];
       for (const image of selected) {
         const canvas = await localImageCanvas(image, 2560);
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", .9));
+        const blob = await encodeWallpaper(canvas, image.type);
         if (!blob) throw Error("无法处理图片，请换一张图片。");
         blobs.push(blob);
       }

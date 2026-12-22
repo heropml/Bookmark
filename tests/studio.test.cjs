@@ -56,12 +56,18 @@ function advancedPage(value) {
   const css = new Map();
   const root = { dataset: { skin: "aurora" }, style: { setProperty: (key, v) => css.set(key, v) } };
   const handlers = {};
-  const field = { dataset: { field: "radius" }, type: "range", nextElementSibling: {} };
+  const field = { dataset: { field: "radius" }, type: "range", nextElementSibling: {}, style: { setProperty: (key, v) => css.set(key, v) } };
+  const radio = (field, value) => ({ dataset: { field }, type: "radio", value });
+  const fonts = [radio("font", ""), radio("font", "mono")];
+  const colors = [radio("accent", ""), radio("accent", "#38bdf8")];
+  const power = { dataset: { field: "power" }, type: "checkbox" };
+  const categories = [];
   const status = {};
+  const reset = {};
   const element = () => ({
     dataset: {}, after() {}, append() {}, setAttribute() {},
-    querySelector: selector => selector === "p" ? status : element(),
-    querySelectorAll: () => [field],
+    querySelector: selector => selector === "p" ? status : selector === "button" ? reset : element(),
+    querySelectorAll: () => [field, ...fonts, ...colors, power],
     addEventListener(type, listener) { handlers[type] = listener; }
   });
   const fav = {};
@@ -71,15 +77,36 @@ function advancedPage(value) {
       documentElement: root, createElement: element, head: { appendChild: link => Object.assign(fav, link) },
       hasFocus: () => true, getElementById: element, addEventListener() {}
     },
-    appearancePanel: element(), appearanceCategories: element(),
+    appearancePanel: element(), appearanceCategories: { append: child => categories.push(child) },
     appearanceChoices: { skin: { value: () => "paper" } },
     bookmarkStorage: { getItem: key => stored.get(key) },
     readJson: key => JSON.parse(stored.get(key)), matchMedia: () => ({ matches: false }),
     setInterval() {}, Event: class {}, window: { addEventListener() {}, dispatchEvent() {} }
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/js/bootstrap.js"), "utf8"), context);
-  return { context, root, css, fav, field, handlers, status };
+  return { context, root, css, fav, field, handlers, status, categories, fonts, colors, power, reset };
 }
+
+test("高级设置排在外观方案之后，字体、强调色和开关随配置恢复和重置", () => {
+  const app = fs.readFileSync(path.join(__dirname, "../web/js/app.js"), "utf8");
+  assert.match(app, /initAppearancePresets\(\);\s*initAdvanced\(\);/);
+  const { context, handlers, categories, fonts, colors, power, css, reset } = advancedPage(
+    JSON.stringify({ accent: "#38BDF8", font: "mono", power: true, radius: 0 }));
+  let saved;
+  context.saveLibraryValue = (key, settings) => { saved = { ...settings }; };
+  context.initAdvanced();
+  assert.match(categories.at(-1).innerHTML, /<b>高级设置<\/b>/);
+  assert.ok(fonts[1].checked && colors[1].checked && power.checked);
+  assert.equal(css.get("--progress"), "0%");
+  handlers.change({ type: "change", target: fonts[0] });
+  assert.deepEqual(saved, { accent: "#38BDF8", power: true, radius: 0 });
+  handlers.change({ type: "change", target: colors[0] });
+  assert.deepEqual(saved, { power: true, radius: 0 });
+  reset.onclick();
+  assert.deepEqual(saved, {});
+  assert.ok(fonts[0].checked && colors[0].checked && !power.checked);
+  assert.equal(css.get("--progress"), "50%");
+});
 
 test("首屏恢复昼夜、极简、节能、卡片和字体，损坏的配置不影响基础主题", () => {
   const { root, css, fav, context } = advancedPage(JSON.stringify({
@@ -116,6 +143,106 @@ test("滑块拖动仅预览，提交才保存，写入失败仍完整应用高�
   assert.match(status.textContent, /未能保存/);
 });
 
+function organizerPage(raw = null) {
+  const context = fixture();
+  const elements = new Map();
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, {
+      value: "", querySelectorAll: () => [], focus() {}, showModal() {}, setAttribute() {}, select() { this.selected = true; },
+      addEventListener(type, fn) { this[type] = fn; }
+    });
+    return elements.get(id);
+  }
+  const dialog = element("dialog");
+  Object.assign(context, {
+    ITEMS: ["A", "B"].map(name => ({ href: name, path: name, title: name, search: name.toLowerCase(), tags: "" })),
+    state: { folder: "A", searchLocal: true, q: "a", shown: 80 }, PAGE: 36,
+    inFolder: item => item.path === context.state.folder, pinnedUrls: [], render() {},
+    escapeHtml: text => text, bookmarkStorage: { getItem: key => key === "bm-organizer" ? raw : null, setItem() {} },
+    readJson: () => null, saveLibraryValue() {},
+    boardLimits: new Map([["A", 32]]), accordionCollapsed: new Set(["A"]), window: { scrollTo() {} },
+    document: { body: { append() {}, classList: { remove() {} } }, createElement: () => dialog, getElementById: element }
+  });
+  context.initOrganizer();
+  const click = (dataset, row) => {
+    const button = { dataset, closest: () => row };
+    return dialog.click({ target: { closest: () => button } });
+  };
+  return { context, element, click };
+}
+
+test("保存分类和切换隐藏不会重建其他行，隐藏当前分类时退出局部搜索", async () => {
+  const { context, element, click } = organizerPage();
+  await click({ tab: "1" });
+  const rows = element("studioRows");
+  rows.innerHTML = "其他行的未保存输入";
+  const icon = { value: " A " }, color = { value: "#abcdef" };
+  const row = { dataset: { index: "0" }, querySelector: key => key.includes("text") ? icon : color };
+  await click({ do: "style" }, row);
+  assert.equal(icon.value, "A");
+  await click({ do: "folder" }, row);
+  assert.equal(rows.innerHTML, "其他行的未保存输入");
+  assert.deepEqual(context.state, { folder: "", searchLocal: false, q: "a", shown: 36 });
+});
+
+test("跨筛选保留选择，区分当前选择和实际批量操作总数", () => {
+  const { element } = organizerPage();
+  element("organizeOpen").click();
+  const query = element("studioQuery");
+  const all = element("selectAll");
+  query.value = "a";
+  query.oninput();
+  all.onchange({ target: { checked: true } });
+  query.value = "b";
+  query.oninput();
+  assert.equal(all.checked, false);
+  assert.match(element("selectionCount").textContent, /当前已选 0 \/ 1.*筛选外已选 1/);
+  query.value = "";
+  query.oninput();
+  assert.equal(all.indeterminate, true);
+  query.value = "b";
+  query.oninput();
+  all.onchange({ target: { checked: true } });
+  assert.match(element("selectionCount").textContent, /当前已选 1 \/ 1.*共操作 2 项/);
+});
+
+test("整理数据损坏时禁止覆盖，过滤空名称并保留合法空间", async () => {
+  for (const raw of ["{", "null", "[]", '{"folders":null}', '{"styles":{" ":{"color":"#123456","icon":""}}}',
+    '{"spaces":{"":["A"],"　":["B"],"正常":["A"]}}', '{"spaces":{"X":1}}']) {
+    const { context, element, click } = organizerPage(raw);
+    let writes = 0;
+    context.saveLibraryValue = () => writes++;
+    await click({ tab: "1" });
+    await click({ do: "folder" }, { dataset: { index: "0" } });
+    assert.match(element("studioStatus").textContent, /暂停修改/);
+    assert.equal(writes, 0);
+    assert.equal((element("spaceSwitch").innerHTML.match(/value=""/g) || []).length, 1);
+    if (raw.includes("正常")) assert.match(element("spaceSwitch").innerHTML, /正常/);
+  }
+});
+
+test("工作空间切换会清除旧分组折叠和已展开页数", () => {
+  const { context, element } = organizerPage('{"spaces":{"测试":["A"]}}');
+  element("spaceSwitch").value = "测试";
+  element("spaceSwitch").change();
+  assert.equal(context.boardLimits.size, 0);
+  assert.equal(context.accordionCollapsed.size, 0);
+});
+
+test("剪贴板被拒绝时提供可手动复制的已选网址，改变选择时清除旧文本", async () => {
+  const { context, element, click } = organizerPage();
+  context.navigator = { clipboard: { writeText: async () => { throw Error("NotAllowed"); } } };
+  element("organizeOpen").click();
+  element("selectAll").onchange({ target: { checked: true } });
+  await click({ do: "copy" });
+  assert.equal(element("studioCopy").value, "A\nB");
+  assert.ok(element("studioCopy").selected);
+  assert.match(element("studioStatus").textContent, /手动复制/);
+  await click({ do: "clear" });
+  assert.ok(element("studioCopy").hidden);
+  assert.equal(element("studioCopy").value, "");
+});
+
 test("分类图标插入折叠按钮内，保留第一张卡片的网站首字母", () => {
   const context = fixture();
   const letter = { textContent: "A" };
@@ -127,8 +254,8 @@ test("分类图标插入折叠按钮内，保留第一张卡片的网站首字�
   };
   const element = () => ({ addEventListener() {}, setAttribute() {} });
   Object.assign(context, {
-    ITEMS: [], escapeHtml: text => text, bookmarkStorage: { getItem: () => null },
-    readJson: key => key === "bm-organizer" ? { styles: { 工具: { icon: "✿", color: "#123456" } } } : null,
+    ITEMS: [], escapeHtml: text => text, readJson: () => null,
+    bookmarkStorage: { getItem: key => key === "bm-organizer" ? JSON.stringify({ styles: { 工具: { icon: "✿", color: "#123456" } } }) : null },
     document: { body: { append() {} }, createElement: element, getElementById: element, querySelectorAll: () => [board] }
   });
   context.initOrganizer();
@@ -145,7 +272,10 @@ test("输入框和富文本编辑时保留 Option 数字和 K，普通页面仍�
     body: { append() {} }, createElement: () => el, getElementById: () => el, querySelector: () => null,
     addEventListener: (type, fn) => { if (type === "keydown") keydown = fn; }
   };
+  context.navigator = { platform: "MacIntel" };
   context.initLauncher();
+  assert.match(el.innerHTML, /⌥ 1–9/);
+  assert.match(el.textContent, /⌥ K/);
   const targets = [{ closest: () => el }, { isContentEditable: true }];
   for (const target of targets) {
     for (const code of ["Digit1", "KeyK"]) keydown({ altKey: true, code, target, preventDefault: assert.fail });

@@ -2,6 +2,7 @@
 """The homepage's bookmark data: data/bookmarks.html, its backups, and the generated web/data.js."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -12,11 +13,27 @@ from pathlib import Path
 
 import bookmark_formats
 import settings
-from bookmark_formats import dedupe_items, parse_html, render_bookmarks_html
+from bookmark_formats import BookmarkSourceError, dedupe_items, parse_html, render_bookmarks_html
 
 
 # Enough history to undo several imports without letting repeated syncs fill the disk.
 BOOKMARK_BACKUP_LIMIT = 20
+
+
+def log(message: str) -> None:
+    """A closed pipe or incompatible console must never interrupt an import."""
+    try:
+        print(message)
+    except (OSError, ValueError):
+        pass
+
+
+def parse_source(text: str) -> list[dict]:
+    """Never publish an empty export or offer one as a restorable backup."""
+    items = parse_html(text)
+    if not items:
+        raise BookmarkSourceError("未找到有效书签，请确认收藏夹或导出文件中有书签。")
+    return items
 
 
 def backup_files() -> list[Path]:
@@ -53,7 +70,7 @@ _BACKUP_COUNTS: dict[tuple[str, int, int], int] = {}
 _BACKUP_COUNTS_LOCK = threading.Lock()
 
 
-def bookmark_backups() -> list[dict]:
+def bookmark_backups(*, include_unavailable: bool = False) -> list[dict]:
     """List snapshots with the number of bookmarks restoring each one would show."""
     backups = []
     keys = set()
@@ -64,10 +81,15 @@ def bookmark_backups() -> list[dict]:
         with _BACKUP_COUNTS_LOCK:
             count = _BACKUP_COUNTS.get(key)
         if count is None:
-            count = len(dedupe_items(parse_html(path.read_text(encoding="utf-8")))[0])
+            try:
+                count = len(dedupe_items(parse_source(path.read_text(encoding="utf-8")))[0])
+            except ValueError:
+                # Zero also caches unreadable snapshots. Neither can be installed.
+                count = 0
             with _BACKUP_COUNTS_LOCK:
                 _BACKUP_COUNTS[key] = count
-        backups.append({"id": path.stem, "created": stat.st_mtime, "count": count})
+        if count or include_unavailable:
+            backups.append({"id": path.stem, "created": stat.st_mtime, "count": count})
     with _BACKUP_COUNTS_LOCK:
         for key in list(_BACKUP_COUNTS):
             if key not in keys:
@@ -98,9 +120,7 @@ def install_bookmarks(text: str) -> list[dict]:
     """Install a preview or backup. If publication fails, don't leave the next startup
     rebuilding a source the page reported as failed.
     """
-    items = dedupe_items(parse_html(text))[0]
-    if not items:
-        raise ValueError("empty bookmark source")
+    items = dedupe_items(parse_source(text))[0]
     previous = settings.SRC.read_bytes() if settings.SRC.is_file() else None
     replace_bookmark_source(text)
     try:
@@ -118,19 +138,15 @@ def install_bookmarks(text: str) -> list[dict]:
     return result
 
 
-def write_bookmarks_html(items: list[dict]) -> None:
-    replace_bookmark_source(render_bookmarks_html(items))
-    print(f"wrote {settings.SRC.name}: {len(items)}")
+def write_bookmarks_html(items: list[dict]) -> list[dict]:
+    return install_bookmarks(render_bookmarks_html(items))
 
 
-def replace_src(path: Path) -> None:
-    text = path.read_text(encoding="utf-8")
-    # A file that yields no links is the wrong file or an unreadable format; keep the current page.
-    if not parse_html(text):
-        raise SystemExit(f"no bookmarks found in {path.name}")
-    if path.resolve() != settings.SRC.resolve():
-        replace_bookmark_source(text)
-        print(f"copied {path} -> {settings.SRC.name}")
+def replace_src(path: Path) -> list[dict]:
+    try:
+        return install_bookmarks(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise SystemExit(f"cannot import {path.name}: {error}") from error
 
 
 def src_file() -> Path:
@@ -163,9 +179,9 @@ def write_data(items: list[dict], source_name: str):
     if not unchanged:
         settings.write_atomic(settings.DATA_JS, data)
     groups = Counter(x["group"] for x in items)
-    print(f"{'kept' if unchanged else 'wrote'} {settings.DATA_JS.name}: {len(items)} from {source_name}")
+    log(f"{'kept' if unchanged else 'wrote'} {settings.DATA_JS.name}: {len(items)} from {source_name}")
     for name, n in groups.most_common():
-        print(f"  {n:3d}  {name}")
+        log(f"  {n:3d}  {name}")
     return items
 
 
@@ -176,17 +192,25 @@ def save_build_stamp(stamp):
         pass  # only an optimisation: the next launch simply rebuilds
 
 
-def build():
+def build(*, allow_reimport: bool = False):
     path = src_file()
     if not path.is_file():
         if settings.DATA_JS.is_file():
-            print(f"using existing {settings.DATA_JS.name}")
+            log(f"using existing {settings.DATA_JS.name}")
             return None
         raise SystemExit(f"not found: {settings.SRC.name}")
     stamp = build_stamp(path)
-    items, dropped = dedupe_items(parse_html(path.read_text(encoding="utf-8")))
+    try:
+        items, dropped = dedupe_items(parse_source(path.read_text(encoding="utf-8")))
+    except ValueError:
+        # Only launcher reads may fall back. Never mark a damaged source as built.
+        if not allow_reimport:
+            raise
+        if not settings.DATA_JS.is_file():
+            settings.write_atomic(settings.DATA_JS, b"window.BOOKMARKS = [];\n")
+        return None
     if dropped:
-        print(f"skipped {dropped} duplicates from {path.name}")
+        log(f"skipped {dropped} duplicates from {path.name}")
     write_data(items, path.name)
     save_build_stamp(stamp)
     return items
@@ -201,32 +225,47 @@ def build_if_stale():
                 return None
         except (OSError, ValueError):
             pass
-    return build()
+    return build(allow_reimport=True)
+
+
+def source_snapshot():
+    """Bind the preview to the exact bytes compared, including damaged exports."""
+    path = src_file()
+    if not path.is_file():
+        return None, None
+    stamp = path.stat()
+    raw = path.read_bytes()
+    return (path, stamp.st_mtime_ns, len(raw), hashlib.sha256(raw).digest()), raw
 
 
 def source_version():
-    path = src_file()
-    if not path.is_file():
-        return None
-    stat = path.stat()
-    return path, stat.st_mtime_ns, stat.st_size
+    return source_snapshot()[0]
 
 
 def source_items():
-    version = source_version()
-    return _read_source(version) if version else []
+    # Per-link checks reuse the parsed list. Sync previews always compare fresh bytes.
+    path = src_file()
+    if not path.is_file():
+        return []
+    stat = path.stat()
+    return _read_source((path, stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns))
 
 
 @lru_cache(maxsize=1)
 def _read_source(version):
-    return parse_html(version[0].read_text(encoding="utf-8"))
+    return parse_source(version[0].read_text(encoding="utf-8"))
 
 
-def bookmark_changes(text):
-    items, dropped = dedupe_items(parse_html(text))
-    if not items:
-        raise ValueError("empty source")
-    before = {item["href"]: item for item in dedupe_items(source_items())[0]}
+def bookmark_changes(text, *, snapshot=None):
+    items, dropped = dedupe_items(parse_source(text))
+    _read_source.cache_clear()
+    _, previous_bytes = snapshot if snapshot is not None else source_snapshot()
+    try:
+        previous_items = parse_source(previous_bytes.decode("utf-8")) if previous_bytes is not None else []
+        before = {item["href"]: item for item in dedupe_items(previous_items)[0]}
+    except ValueError:
+        # The old export cannot be compared. The incoming file still has to pass validation.
+        return {"count": len(items), "dropped": dropped, "incoming": items}
     changes = {"added": [], "removed": [], "moved": [], "renamed": []}
     for item in items:
         previous = before.pop(item["href"], None)

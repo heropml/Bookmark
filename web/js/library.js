@@ -1,3 +1,10 @@
+function applyFocusMode(value) {
+  const focus = document.getElementById("focusPreset");
+  document.documentElement.dataset.focus = value;
+  focus.setAttribute("aria-pressed", String(value === "on"));
+  focus.querySelector("span").textContent = value === "on" ? "退出专注" : "专注";
+}
+
 function initLibrary() {
   initLibraryManagement();
   const search = document.getElementById("q");
@@ -44,17 +51,11 @@ function initLibrary() {
     }
   });
   const focus = document.getElementById("focusPreset");
-  const applyFocus = () => {
-    const on = document.documentElement.dataset.focus === "on";
-    focus.setAttribute("aria-pressed", String(on));
-    focus.querySelector("span").textContent = on ? "退出专注" : "专注";
-  };
-  applyFocus();
+  applyFocusMode(document.documentElement.dataset.focus === "on" ? "on" : "off");
   focus.addEventListener("click", () => {
     const next = document.documentElement.dataset.focus === "on" ? "off" : "on";
-    document.documentElement.dataset.focus = next;
     try { bookmarkStorage.setItem("bm-focus", next); } catch (e) {}
-    applyFocus();
+    applyFocusMode(next);
     window.dispatchEvent(new Event("bm-fx"));
   });
   initBookmarkBackups();
@@ -186,8 +187,18 @@ function initBookmarkBackups() {
       if (!response.ok) throw new Error("无法读取备份，请确认使用新版后台服务打开主页。");
       const result = await response.json();
       backups = result.backups;
-      status.textContent = backups.length ? `共 ${backups.length} 份备份 · 最新的排在前面` : "还没有备份。下次导入书签时，会先保存当前版本。";
-      list.innerHTML = backups.map(backup => `<div class="backup-row"><div><strong>${escapeHtml(new Date(backup.created * 1000).toLocaleString("zh-CN", { hour12: false }))}</strong><span>${backup.count} 个书签</span></div><button type="button" class="library-button" data-backup="${escapeHtml(backup.id)}">恢复此版本</button></div>`).join("");
+      const unavailable = backups.filter(backup => !backup.count).length;
+      status.textContent = unavailable
+        ? `${backups.length - unavailable} 份可恢复，另有 ${unavailable} 份空文件或损坏文件保留在 data/.bookmark-backups 中。`
+        : backups.length ? `共 ${backups.length} 份备份 · 最新的排在前面` : "还没有备份。下次导入书签时，会先保存当前版本。";
+      list.innerHTML = backups.map(backup => {
+        const time = escapeHtml(new Date(backup.created * 1000).toLocaleString("zh-CN", { hour12: false }));
+        const detail = backup.count ? `${backup.count} 个书签` : "原文件已保留";
+        const action = backup.count
+          ? `<button type="button" class="library-button" data-backup="${escapeHtml(backup.id)}">恢复此版本</button>`
+          : "<span>无法恢复</span>";
+        return `<div class="backup-row"><div><strong>${time}</strong><span>${detail}</span></div>${action}</div>`;
+      }).join("");
     } catch (error) { status.textContent = error.message || "备份读取失败，请关闭后重试。"; }
   });
   close.addEventListener("click", () => { if (!busy) dialog.close(); });
@@ -203,7 +214,7 @@ function initBookmarkBackups() {
     const button = event.target.closest("[data-backup]");
     if (!button) return;
     selected = backups.find(backup => backup.id === button.dataset.backup);
-    if (!selected) return;
+    if (!selected?.count) return;
     document.getElementById("backupConfirmText").textContent = `恢复到 ${new Date(selected.created * 1000).toLocaleString("zh-CN", { hour12: false })} 的 ${selected.count} 个书签？当前书签会先保存为新备份。`;
     panel.hidden = false;
     cancel.focus();

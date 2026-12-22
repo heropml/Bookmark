@@ -204,7 +204,7 @@ def cache_revision():
 def manage_cache(clear=False):
     """Only touch files named by the icon cache, never other data in this directory."""
     global SITE_ICON_FAILURES, SITE_ICON_PAUSED_UNTIL
-    count = size = 0
+    count = size = misses = 0
     if SITE_ICON_DIR.is_dir():
         for path in SITE_ICON_DIR.iterdir():
             if not re.fullmatch(r"[0-9a-f]{40}(?:\.miss)?", path.name) or path.is_symlink():
@@ -212,6 +212,8 @@ def manage_cache(clear=False):
             try:
                 if clear:
                     path.unlink(missing_ok=True)
+                elif path.suffix == ".miss":
+                    misses += 1
                 else:
                     size += path.stat().st_size
                     count += 1
@@ -223,19 +225,21 @@ def manage_cache(clear=False):
             SITE_ICON_FAILURES = 0
             SITE_ICON_PAUSED_UNTIL = 0.0
             (SITE_ICON_DIR / ".revision").touch()
-    return {"count": count, "bytes": size}
+    return {"count": count, "bytes": size, "misses": misses}
 
 
 def check_bookmark(href):
     """One credential-free HEAD to a saved public page. Never follow redirects or send cookies."""
     try:
         url = urlsplit(href)
+        port = 443 if url.scheme == "https" else 80
         if (url.scheme not in ("https", "http") or not url.hostname or url.username is not None
-                or url.port not in (None, 443 if url.scheme == "https" else 80)
+                or url.port not in (None, port)
                 or any(c in href for c in "\r\n\\\0")):
             return "已跳过"
         cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
-        connection = cls(url.hostname.encode("idna").decode(), timeout=6)
+        # urlsplit removes IPv6 brackets. Passing None lets http.client split the final hextet off as a port.
+        connection = cls(url.hostname.encode("idna").decode(), port, timeout=6)
         addresses = socket.getaddrinfo(connection.host, connection.port, type=socket.SOCK_STREAM)
         for address in addresses:
             ip = ipaddress.ip_address(address[4][0])

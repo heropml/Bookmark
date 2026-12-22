@@ -31,14 +31,41 @@ async function bookmarkTool(action, href) {
   return response.json();
 }
 
+function readOrganizer() {
+  const result = { hidden: new Set(), folders: new Set(), styles: new Map(), spaces: new Map(), readOnly: false };
+  const record = value => value && typeof value === "object" && !Array.isArray(value);
+  const validList = list => Array.isArray(list) && list.every(entry => typeof entry === "string" && entry.length);
+  try {
+    const raw = bookmarkStorage.getItem("bm-organizer");
+    if (raw === null) return result;
+    const data = JSON.parse(raw);
+    if (!record(data)) throw Error();
+    result.readOnly = Object.keys(data).some(key => !["hidden", "folders", "styles", "spaces"].includes(key));
+    for (const field of ["hidden", "folders"]) {
+      if (!Object.hasOwn(data, field)) continue;
+      if (validList(data[field])) result[field] = new Set(data[field]);
+      else result.readOnly = true;
+    }
+    for (const field of ["styles", "spaces"]) {
+      if (!Object.hasOwn(data, field)) continue;
+      if (!record(data[field])) { result.readOnly = true; continue; }
+      for (const [name, value] of Object.entries(data[field])) {
+        const valid = field === "spaces" ? validList(value) : record(value) &&
+          typeof value.icon === "string" && Array.from(value.icon).length <= 16 &&
+          typeof value.color === "string" && /^#[0-9a-f]{6}$/i.test(value.color);
+        if (!name.trim() || !valid) { result.readOnly = true; continue; }
+        result[field].set(name, field === "spaces" ? new Set(value) : value);
+      }
+    }
+  } catch { result.readOnly = true; }
+  return result;
+}
+
 function initOrganizer() {
-  const data = readJson("bm-organizer") || {};
+  const data = readOrganizer();
+  const warning = "书签整理配置读取不完整，已暂停修改。请先在「配置备份」中导出或恢复配置。";
   const strings = list => Array.isArray(list) ? list.filter(x => typeof x === "string" && x) : [];
-  let hidden = new Set(strings(data.hidden));
-  let folders = new Set(strings(data.folders));
-  let styles = new Map(Object.entries(data.styles || {}).filter(([, value]) =>
-    typeof value?.icon === "string" && /^#[0-9a-f]{6}$/i.test(value.color)));
-  let spaces = new Map(Object.entries(data.spaces || {}).map(([name, urls]) => [name, new Set(strings(urls))]));
+  let { hidden, folders, styles, spaces } = data;
   const recent = readJson("bm-new");
   const fresh = Date.now() - recent?.time < 7 * 86400000;
   if (recent && !fresh) {
@@ -100,6 +127,7 @@ function initOrganizer() {
     <div id="studioTools"></div>
     <div id="studioRows"></div>
     <div id="studioActions"></div>
+    <textarea id="studioCopy" readonly hidden rows="3" aria-label="已选书签网址"></textarea>
     <div role="status" id="studioStatus"></div>`;
   document.body.append(dialog);
   const byId = id => document.getElementById(id);
@@ -108,6 +136,7 @@ function initOrganizer() {
   const tools = byId("studioTools");
   const actions = byId("studioActions");
   const status = byId("studioStatus");
+  const copy = byId("studioCopy");
   let tab = 0, run = 0, filtered = [], limit = 80, checking = false;
   const selected = new Set();
   const results = new Map();
@@ -120,6 +149,10 @@ function initOrganizer() {
     selector.value = active;
   }
   function switchSpace(name) {
+    if (active !== name) {
+      boardLimits.clear();
+      accordionCollapsed.clear();
+    }
     active = name;
     try {
       bookmarkStorage.setItem("bm-space", name);
@@ -137,6 +170,7 @@ function initOrganizer() {
   updateSpaces();
 
   function persist(change) {
+    if (data.readOnly) throw Error(warning);
     // Stage changes in copies so exceeding the preference quota cannot hide cards until reload.
     const next = { hidden: new Set(hidden), folders: new Set(folders), styles: new Map(styles), spaces: new Map(spaces) };
     change(next);
@@ -148,6 +182,8 @@ function initOrganizer() {
     if (active && !spaces.has(active)) return switchSpace("");
     if (state.folder && !ITEMS.some(item => organizer.visible(item) && inFolder(item))) {
       state.folder = "";
+      state.searchLocal = false;
+      state.shown = PAGE;
       try { bookmarkStorage.setItem("bm-folder", ""); } catch {}
     }
     updateSpaces();
@@ -155,9 +191,18 @@ function initOrganizer() {
   }
 
   function selectionCount() {
-    byId("selectionCount").textContent = `已选 ${selected.size} / 共 ${filtered.length}`;
+    if (!copy.hidden) {
+      copy.hidden = true;
+      copy.value = status.textContent = "";
+    }
+    const current = filtered.reduce((count, item) => count + Number(selected.has(item.href)), 0);
+    const outside = selected.size - current;
+    byId("selectionCount").textContent = `当前已选 ${current} / ${filtered.length}` +
+      (outside ? ` · 筛选外已选 ${outside}，共操作 ${selected.size} 项` : "");
     for (const el of actions.querySelectorAll("button")) el.disabled = selected.size === 0;
-    byId("selectAll").checked = filtered.length > 0 && filtered.every(item => selected.has(item.href));
+    const all = byId("selectAll");
+    all.checked = filtered.length > 0 && current === filtered.length;
+    all.indeterminate = current > 0 && current < filtered.length;
   }
   function showItems() {
     const words = byId("studioQuery").value.toLowerCase().trim().split(/\s+/);
@@ -308,7 +353,7 @@ function initOrganizer() {
     try {
       const cache = await bookmarkTool("cache");
       if (version !== run) return;
-      rows.innerHTML = `<p>缓存 ${cache.count} 条 · ${(cache.bytes / 1048576).toFixed(2)} MB</p>${button("refresh", "清空缓存并刷新") }`;
+      rows.innerHTML = `<p>图标 ${cache.count} 个 · ${(cache.bytes / 1048576).toFixed(2)} MB · 未找到图标 ${cache.misses || 0} 条</p>${button("refresh", "清空缓存并刷新") }`;
     } catch (error) { if (version === run) status.textContent = error.message; }
   }
   function openTab(index) {
@@ -316,9 +361,12 @@ function initOrganizer() {
     run++;
     checking = false;
     for (const el of dialog.querySelectorAll("[data-tab]")) el.setAttribute("aria-pressed", String(+el.dataset.tab === tab));
+    copy.hidden = true;
+    copy.value = "";
     rows.textContent = actions.textContent = tools.textContent = status.textContent = "";
     rows.scrollTop = 0;
     [batch, showFolders, showSpaces, duplicates, showChecks, showCache][tab](run);
+    if (data.readOnly && tab < 3) status.textContent = warning;
   }
   async function act(target) {
     const action = target.dataset.do;
@@ -343,8 +391,22 @@ function initOrganizer() {
     }
     if (action === "switch") { switchSpace(name); return dialog.close(); }
     if (action === "copy") {
-      await navigator.clipboard.writeText([...selected].join("\n"));
-      status.textContent = `已复制 ${count} 个网址`;
+      const version = run;
+      const text = [...selected].join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        if (version !== run) return;
+        copy.hidden = true;
+        copy.value = "";
+        status.textContent = `已复制 ${count} 个网址`;
+      } catch {
+        if (version !== run) return;
+        status.textContent = "无法写入剪贴板，请手动复制下方已选中的网址。";
+        copy.value = text;
+        copy.hidden = false;
+        copy.focus();
+        copy.select();
+      }
       return;
     }
     if (action === "pin" || action === "unpin") {
@@ -403,7 +465,12 @@ function initOrganizer() {
         });
         else next.styles.delete(path);
       });
-      showFolders();
+      // Preserve edits and focus in other rows, including when toggling visibility.
+      if (action === "folder") target.textContent = folders.has(path) ? "恢复" : "隐藏";
+      else {
+        row.querySelector('[type="text"]').value = styles.get(path)?.icon || "";
+        row.querySelector('[type="color"]').value = styles.get(path)?.color || "#54a4ca";
+      }
       status.textContent = "已更新 " + path;
       return;
     } else if (action === "delete") {

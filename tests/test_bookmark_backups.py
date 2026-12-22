@@ -1,3 +1,4 @@
+import io
 import sys
 import json
 from pathlib import Path
@@ -86,6 +87,19 @@ class BackupTests(TestCase):
             bookmark_store.build_if_stale()
             rebuild.assert_not_called()
 
+    def test_logging_failure_after_publication_keeps_source_page_and_stamp_in_sync(self):
+        bookmark_store.install_bookmarks(bookmark_formats.render_bookmarks_html([bookmark("original")]))
+        for title, stream in (("emoji", io.TextIOWrapper(io.BytesIO(), encoding="gbk")), ("closed", io.StringIO())):
+            with self.subTest(title=title), stream:
+                if title == "closed":
+                    stream.close()
+                incoming = bookmark_formats.render_bookmarks_html([{**bookmark(title), "path": "📚"}])
+                with patch.object(sys, "stdout", stream):
+                    bookmark_store.install_bookmarks(incoming)
+                self.assertEqual(self.source.read_text(encoding="utf-8"), incoming)
+                self.assertIn(f'"title": "{title}"', self.data.read_text(encoding="utf-8"))
+                self.assertEqual(json.loads(bookmark_store.build_stamp_file().read_bytes()), bookmark_store.build_stamp(self.source))
+
     def test_publication_failure_preserves_source_and_page(self):
         text = bookmark_formats.render_bookmarks_html([bookmark("incoming")])
         with patch.object(bookmark_store, "write_data", side_effect=PermissionError):
@@ -161,6 +175,25 @@ class BackupHTTPTests(BackupTests):
             response = error
         with response:
             return response.status, json.load(response)
+
+    def test_unavailable_backups_are_listed_once_and_never_installed(self):
+        for content in (b"", b"\xff", b'<a href="http://[bad">bad</a>'):
+            self.source.write_bytes(content)
+            bookmark_store.backup_bookmarks()
+        bookmark_store.write_bookmarks_html([bookmark("current")])
+        before = self.source.read_bytes(), self.data.read_bytes()
+        with urlopen(self.base + "/__bookmarks/backups") as response:
+            backups = json.load(response)["backups"]
+        self.assertEqual([item["count"] for item in backups], [0, 0, 0])
+        with patch.object(Path, "read_text", side_effect=AssertionError("cached")):
+            self.assertEqual(bookmark_store.bookmark_backups(), [])
+        for item in backups:
+            with self.assertRaises(ValueError):
+                bookmark_store.restore_bookmarks(item["id"])
+        self.assertEqual((self.source.read_bytes(), self.data.read_bytes()), before)
+        path = bookmark_store.backup_files()[0]
+        path.write_bytes(self.source.read_bytes())
+        self.assertEqual([item["count"] for item in bookmark_store.bookmark_backups()], [1])
 
     def test_list_restore_and_confirmation_guards(self):
         bookmark_store.write_bookmarks_html([bookmark("original")])

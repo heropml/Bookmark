@@ -1,5 +1,8 @@
+import os
+import plistlib
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
@@ -119,8 +122,6 @@ class BookmarkDataTests(TestCase):
         self.assertEqual(items[0]["path"], "其他")
 
     def test_page_data_only_carries_fields_the_page_reads(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as folder, patch.object(settings, "DATA_JS", Path(folder) / "data.js"):
             item = {"title": "A", "href": "https://a.example/", "path": "工作", "group": "工作", "host": "a.example"}
             bookmark_store.write_data([item], "test")
@@ -159,10 +160,72 @@ class BookmarkParserTests(TestCase):
         self.assertEqual(([item["title"] for item in kept], dropped), (["A", "B"], 1))
 
 
+class BookmarkCommandTests(TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.source = self.root / "data/bookmarks.html"
+        self.data = self.root / "web/data.js"
+        self.source.parent.mkdir()
+        self.data.parent.mkdir()
+        self.source.write_bytes(b'<a href="https://old.example/">Old</a>')
+        self.data.write_bytes(b"previous page")
+
+    def check_failure(self, *args, message):
+        before = self.source.read_bytes(), self.data.read_bytes()
+        env = dict(os.environ, BOOKMARK_ROOT=str(self.root), LOCALAPPDATA=str(self.root),
+                   USERPROFILE=str(self.root), HOME=str(self.root), PYTHONIOENCODING="utf-8")
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(SCRIPTS / "manage.py"), *args],
+                                env=env, capture_output=True, encoding="utf-8", timeout=15)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+        self.assertIn(message, result.stderr)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+        self.assertEqual((self.source.read_bytes(), self.data.read_bytes()), before)
+        self.assertFalse((self.source.parent / ".data-build.json").exists())
+
+    def test_empty_browser_sync_exits_with_one_line_and_keeps_bookmarks(self):
+        for name, folder in (("Chrome", "Google/Chrome/User Data"), ("Edge", "Microsoft/Edge/User Data")):
+            if name == "Chrome" and sys.platform == "darwin":
+                folder = "Library/Application Support/Google/Chrome"
+            profile = self.root / folder / "Default"
+            profile.mkdir(parents=True)
+            (profile / "Bookmarks").write_bytes(b'{"roots":{"bookmark_bar":{"children":[]}}}')
+            with self.subTest(browser=name):
+                self.check_failure("--sync-" + name.lower(), "Default", "--build",
+                                   message=f"同步 {name} 书签失败，未找到有效书签")
+        safari = self.root / "Library/Safari/Bookmarks.plist"
+        safari.parent.mkdir(parents=True)
+        safari.write_bytes(plistlib.dumps({"Children": []}))
+        self.check_failure("--sync-safari", "--build", message="同步 Safari 书签失败，未找到有效书签")
+
+    def test_strict_build_reports_empty_encoding_and_url_errors_without_tracebacks(self):
+        for content, reason in ((b"", "未找到有效书签"), (b"\xff", "书签文件编码无效"),
+                                (b'<a href="http://[bad">old</a>', "书签文件格式或网址有误")):
+            with self.subTest(reason=reason):
+                self.source.write_bytes(content)
+                self.check_failure("--build", message="生成书签数据失败，" + reason)
+
+    def test_bad_urls_in_native_browser_files_do_not_print_tracebacks(self):
+        for name, folder in (("Chrome", "Google/Chrome/User Data"), ("Edge", "Microsoft/Edge/User Data")):
+            if name == "Chrome" and sys.platform == "darwin":
+                folder = "Library/Application Support/Google/Chrome"
+            profile = self.root / folder / "Default"
+            profile.mkdir(parents=True)
+            bookmarks = profile / "Bookmarks"
+            bookmarks.write_bytes(b'{"roots":{"bookmark_bar":{"children":[{"type":"url","url":"http://[bad"}]}}}')
+            self.check_failure("--sync-" + name.lower(), "Default", "--build", message="网址有误")
+            bookmarks.write_bytes(b'{"roots":')
+            self.check_failure("--sync-" + name.lower(), "Default", "--build", message="文件格式有误")
+        safari = self.root / "Library/Safari/Bookmarks.plist"
+        safari.parent.mkdir(parents=True)
+        safari.write_bytes(plistlib.dumps({"Children": [{"URLString": "http://[bad"}]}))
+        self.check_failure("--sync-safari", "--build", message="网址有误")
+
+
 class BuildTests(TestCase):
     def setUp(self):
-        import tempfile
-
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
@@ -183,8 +246,6 @@ class BuildTests(TestCase):
         self.assertEqual(self.source.read_bytes(), self.before)
 
     def test_launch_rebuilds_only_when_source_or_code_changed(self):
-        import os
-
         bookmark_store.build()
         with patch.object(bookmark_store, "build", wraps=bookmark_store.build) as build:
             bookmark_store.build_if_stale()
@@ -202,9 +263,58 @@ class BuildTests(TestCase):
             bookmark_store.build_if_stale()
             self.assertEqual(build.call_count, 3, "缺少 data.js 时重新生成")
 
-    def test_launch_rebuilds_when_the_code_that_reads_bookmarks_changes(self):
-        import os
+    def test_launch_with_invalid_utf8_still_allows_reimport_without_overwriting_files(self):
+        self.source.write_bytes(b"\xff")
+        bookmark_store.build_if_stale()
+        self.assertEqual(self.data.read_bytes(), b"window.BOOKMARKS = [];\n")
+        self.data.write_bytes(b"window.BOOKMARKS = [{\"title\": \"last good\"}];")
+        previous = self.data.read_bytes()
+        bookmark_store.build_if_stale()
+        self.assertEqual(self.data.read_bytes(), previous)
+        self.assertEqual(self.source.read_bytes(), b"\xff")
+        self.assertFalse(bookmark_store.build_stamp_file().exists())
+        with self.assertRaises(UnicodeDecodeError):
+            bookmark_store.build()
+        self.source.write_bytes(self.before)
+        bookmark_store.build_if_stale()
+        self.assertIn(b"a.example", self.data.read_bytes())
 
+    def test_empty_truncated_and_invalid_url_sources_keep_last_good_page(self):
+        bookmark_store.build()
+        page, stamp = self.data.read_bytes(), bookmark_store.build_stamp_file().read_bytes()
+        for damaged in (b"", b"<dl><dt>", b'<a href="http://[bad">old</a>'):
+            with self.subTest(damaged=damaged):
+                self.source.write_bytes(damaged)
+                bookmark_store.build_if_stale()
+                self.assertEqual(self.data.read_bytes(), page)
+                self.assertEqual(self.source.read_bytes(), damaged)
+                self.assertEqual(bookmark_store.build_stamp_file().read_bytes(), stamp)
+                with self.assertRaises(ValueError):
+                    bookmark_store.build()
+                result = bookmark_store.bookmark_changes('<a href="https://new.example/">New</a>')
+                self.assertEqual([item["title"] for item in result["incoming"]], ["New"])
+
+    def test_mac_source_launcher_uses_recoverable_build_and_prints_only_url(self):
+        from io import StringIO
+        launcher = (ROOT / "launchers/macos/Bookmark.app/Contents/MacOS/Bookmark").read_text(encoding="utf-8")
+        self.assertIn("--url --prepare", launcher)
+        self.assertNotIn("--build", launcher)
+        url = "http://127.0.0.1:8765/index.html"
+        for source in (self.before, b"", b"\xff"):
+            self.source.write_bytes(source)
+            output = StringIO()
+            with (patch.object(sys, "argv", ["manage.py", "--url", "--prepare"]), patch.object(manage, "local_url", return_value=url),
+                  patch("sys.stdout", output), patch("sys.stderr", new=StringIO())):
+                manage.main()
+            self.assertEqual(output.getvalue(), url + "\n")
+            self.assertIn(b"a.example", self.data.read_bytes())
+
+    def test_launch_does_not_swallow_publication_errors(self):
+        with patch.object(bookmark_store, "write_data", side_effect=ValueError("publish")):
+            with self.assertRaisesRegex(ValueError, "publish"):
+                bookmark_store.build_if_stale()
+
+    def test_launch_rebuilds_when_the_code_that_reads_bookmarks_changes(self):
         code = {}
         for module in (bookmark_formats, bookmark_store):
             code[module.__name__] = self.root / f"{module.__name__}.py"
@@ -224,8 +334,6 @@ class BuildTests(TestCase):
                 self.assertEqual(build.call_count, count, f"{name} 修改后重新生成")
 
     def test_unchanged_page_data_keeps_its_timestamp(self):
-        import os
-
         bookmark_store.build()
         os.utime(self.data, ns=(1_000_000_000, 1_000_000_000))
         bookmark_store.build()

@@ -11,18 +11,19 @@ function historyScores() {
 }
 
 function initLauncher() {
+  const modifier = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || "") ? "⌥" : "Alt";
   const dialog = document.createElement("dialog");
   dialog.id = "launcher";
   dialog.className = "sync-dialog studio";
   dialog.setAttribute("aria-label", "快捷启动");
   dialog.innerHTML = `<div class="sync-head"><input type="search" placeholder="快速打开书签，支持拼音、标签、域名" aria-label="快速搜索" autocomplete="off" autofocus>
     <button class="sync-close" aria-label="关闭">×</button></div><div id="launchResults"></div>
-    <small>↑ ↓ 选择 · Enter 打开 · Esc 关闭 · Alt + 1–9 打开置顶</small>`;
+    <small>↑ ↓ 选择 · Enter 打开 · Esc 关闭 · 在主页点空白处后按 ${modifier} 1–9 打开置顶</small>`;
   document.body.append(dialog);
   const input = dialog.querySelector("input");
   const results = dialog.querySelector("#launchResults");
   const trigger = document.getElementById("launcherOpen");
-  trigger.textContent = "快捷启动 · Alt K";
+  trigger.textContent = "快捷启动 · " + modifier + " K";
   let index = 0;
   function update() {
     const query = input.value.trim().toLowerCase();
@@ -209,7 +210,7 @@ function initNavigation() {
       grid.scrollLeft = offsets.get(grid.parentElement.dataset.board) || 0;
     }
   }
-  let folder, query, offsets;
+  let folder, query, offsets, previousView;
   navigationTools = {
     collecting: false,
     scores: null,
@@ -255,7 +256,9 @@ function initNavigation() {
       window.scrollTo({ top: previous?.top || 0, behavior: "instant" });
     },
     begin() {
-      const sameScope = folder === activeFolder() && query === state.q;
+      const currentView = view();
+      const sameScope = previousView === currentView && folder === activeFolder() && query === state.q;
+      previousView = currentView;
       offsets = sameScope ? shelfOffsets() : null;
       if (viewport) { viewport.disconnect(); paging.disconnect(); }
       if (!stale) {

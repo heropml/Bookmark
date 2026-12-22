@@ -57,25 +57,25 @@ function captureAppearanceSnapshot() {
 function applyAppearanceSnapshot(value) {
   const settings = validateAppearanceSnapshot(value);
   if (!settings) throw new Error("方案设置无效，未应用。");
+  const changes = { "bm-advanced": settings.advanced ? JSON.stringify(settings.advanced) : null };
+  for (const key of Object.keys(APPEARANCE_PRESET_CHOICES)) {
+    changes["bm-" + key] = key === "fx" && settings.fxFollowsSystem ? null : settings[key];
+  }
+  for (const [key, field] of [["card-density", "density"], ["focus", "focus"], ["trail-size", "trailSize"], ["sky-size", "skySize"], ["sky-count", "skyCount"]]) {
+    changes["bm-" + key] = String(settings[field]);
+  }
   let persisted = true;
-  try {
-    for (const key of Object.keys(APPEARANCE_PRESET_CHOICES)) {
-      if (key === "fx" && settings.fxFollowsSystem) bookmarkStorage.removeItem("bm-fx");
-      else bookmarkStorage.setItem("bm-" + key, settings[key]);
-    }
-    for (const [key, field] of [["card-density", "density"], ["focus", "focus"], ["trail-size", "trailSize"], ["sky-size", "skySize"], ["sky-count", "skyCount"]]) {
-      bookmarkStorage.setItem("bm-" + key, String(settings[field]));
-    }
-  } catch (e) { persisted = false; }
+  try { bookmarkStorage.changeMany(changes); }
+  catch (e) { persisted = false; }
   const previousLayout = document.documentElement.dataset.layout;
   for (const key of Object.keys(APPEARANCE_PRESET_CHOICES)) appearanceChoices[key].apply(settings[key], false, key === "fx" && settings.fxFollowsSystem);
-  if (typeof applyAdvanced === "function" && !applyAdvanced(settings.advanced || {})) persisted = false;
+  if (typeof applyAdvanced === "function") applyAdvanced(settings.advanced || {}, false);
   appearanceDensity.apply(settings.density, false);
   setTrailSize(settings.trailSize, false);
   setSkySize(settings.skySize, false);
   setSkyCount(settings.skyCount, false);
   skyPopulate();
-  if ((document.documentElement.dataset.focus === "on" ? "on" : "off") !== settings.focus) document.getElementById("focusPreset").click();
+  applyFocusMode(settings.focus);
   if (previousLayout !== settings.layout) render();
   window.dispatchEvent(new Event("bm-fx"));
   return persisted;
@@ -97,7 +97,7 @@ function initAppearancePresets() {
   section.className = "appearance-group appearance-presets-section";
   section.dataset.settingPanel = "presets";
   section.dataset.title = "外观方案";
-  section.dataset.description = "保存当前主题、布局、密度、高级自定义、动效与专注状态。";
+  section.dataset.description = "保存当前主题、布局、密度、高级设置、动效与专注状态。";
   section.hidden = true;
   section.innerHTML = `<form class="appearance-preset-form"><label for="appearancePresetName">方案名称</label><div><input id="appearancePresetName" type="text" maxlength="40" autocomplete="off" placeholder="例如：日常使用" required><button class="appearance-preset-save" type="submit">保存当前外观</button></div></form>
     <p class="sync-status" role="status" aria-live="polite"></p><ul class="appearance-presets-list" aria-label="已保存的外观方案"></ul>`;
@@ -190,10 +190,7 @@ function initAppearancePresets() {
     }
     draw();
   };
-  trigger.addEventListener("click", load);
-  trigger.addEventListener("pointerover", event => {
-    if (event.pointerType === "mouse" && !trigger.contains(event.relatedTarget) && appearanceSection !== "presets") load();
-  });
+  loadAppearancePresets = load;
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (!readable) return;

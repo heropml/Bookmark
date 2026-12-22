@@ -150,29 +150,73 @@ const bookmarkPreferences = (() => {
     return pending ? flush() : true;
   }
 
-  function change(key, value) {
-    if (!keys.includes(key) || !local) {
-      if (value === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, value);
+  function currentValues() {
+    return local ? { ...values } : Object.fromEntries(
+      keys.map(key => [key, localStorage.getItem(key)]).filter(([, value]) => value !== null)
+    );
+  }
+  function checkSize(next) {
+    // Python adds one space after every comma and colon in the outer object.
+    const bytes = new TextEncoder().encode(JSON.stringify(next)).length + 2 * Object.keys(next).length - 1;
+    if (bytes > 512 * 1024) {
+      const reason = "主页配置超过 512 KB，请改用文字图标或精简备注。";
+      announce(reason, true);
+      throw Error(reason);
+    }
+  }
+
+  function cacheValue(key, value) {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  }
+
+  function changeMany(changes) {
+    if (blocked || replacing) throw new Error(replacing ? "正在恢复配置，请稍后再修改。" : message);
+    const before = currentValues();
+    const next = { ...before };
+    const changed = [];
+    for (const [key, value] of Object.entries(changes)) {
+      if (!keys.includes(key) || (value !== null && typeof value !== "string")) throw Error("配置修改无效。");
+      if ((before[key] ?? null) === value) continue;
+      if (value === null) delete next[key];
+      else next[key] = value;
+      changed.push(key);
+    }
+    // Validate the final preset once, before publishing any individual field.
+    if (changed.some(key => key in next)) checkSize(next);
+    if (!local) {
+      const written = [];
+      try {
+        for (const key of changed) {
+          cacheValue(key, next[key] ?? null);
+          written.push(key);
+        }
+      } catch (failure) {
+        for (const key of written.reverse()) cacheValue(key, before[key] ?? null);
+        throw failure;
+      }
+      if (error) announce("");
       return;
     }
-    if (blocked || replacing) throw new Error(replacing ? "正在恢复配置，请稍后再修改。" : message);
-    if ((values[key] ?? null) === value) return;
-    // Disk persistence does not depend on localStorage being writable.
-    if (value === null) delete values[key];
-    else values[key] = value;
-    try {
-      if (value === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, value);
-    } catch (e) {}
-    dirty.add(key);
+    if (!changed.length) return;
+    values = next;
+    for (const key of changed) {
+      // Disk persistence does not depend on localStorage being writable.
+      try { cacheValue(key, values[key] ?? null); } catch (e) {}
+      dirty.add(key);
+    }
     pending = true;
     keepDraft();
     announce("配置尚未保存…");
     clearTimeout(timer);
     timer = setTimeout(flush, 200);
   }
+  function change(key, value) {
+    if (keys.includes(key)) changeMany({ [key]: value });
+    else cacheValue(key, value);
+  }
   const storage = {
+    changeMany,
     getItem(key) {
       if (local && keys.includes(key)) return values[key] ?? null;
       return localStorage.getItem(key);
@@ -221,10 +265,7 @@ const bookmarkPreferences = (() => {
         if (!draft) throw new Error("未保存副本已不存在。");
         return { format: 1, values: draft.values };
       }
-      const exported = local ? { ...values } : Object.fromEntries(
-        keys.map(key => [key, localStorage.getItem(key)]).filter(([, value]) => value !== null)
-      );
-      return { format: 1, values: exported };
+      return { format: 1, values: currentValues() };
     },
     async restore(id) {
       await replace("/__preferences/restore", { id });

@@ -53,6 +53,23 @@ function fixture() {
   return { context, search, opened, renders, press, elements, elementHandlers, reordered };
 }
 
+test('空文件和损坏文件在备份列表保留记录，只有有效备份可以恢复', async () => {
+  const { context, elementHandlers, elements } = fixture();
+  context.escapeHtml = text => text;
+  context.fetch = async () => ({ ok: true, json: async () => ({ backups: [
+    { id: 'bad', created: 1, count: 0 }, { id: 'good', created: 2, count: 3 }
+  ] }) });
+  context.document.getElementById('bookmarkSyncDialog').close = () => {};
+  context.document.getElementById('backupDialog').showModal = () => {};
+  vm.runInContext('initBookmarkBackups()', context);
+  await elementHandlers.get('bookmarkBackups:click')();
+  const html = elements.get('backupList').innerHTML;
+  assert.match(html, /无法恢复/);
+  assert.doesNotMatch(html, /data-backup="bad"/);
+  assert.match(html, /data-backup="good"/);
+  assert.match(elements.get('backupStatus').textContent, /1 份可恢复/);
+});
+
 test('置顶图标沿用主页的加载成功与失败处理', () => {
   const app = fixture();
   assert.equal(app.elementHandlers.get('pinnedGrid:load'), app.context.handleIconLoad);

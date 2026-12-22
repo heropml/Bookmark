@@ -63,11 +63,15 @@ function fixture(stored = {}) {
   const appearanceBody = new Element();
   element('appearancePanel').append(appearanceBody);
   element('appearancePanel').queries['.appearance-body'] = appearanceBody;
-  const bookmarkStorage = {
+  const localStorage = {
     getItem: key => { if (storageFails) throw new Error('unavailable'); return storage.get(key) ?? null; },
     setItem: (key, value) => { if (storageFails) throw new Error('quota'); storage.set(key, String(value)); },
     removeItem: key => { if (storageFails) throw new Error('unavailable'); storage.delete(key); }
   };
+  const bookmarkStorage = vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, '../web/js/preferences.js'), 'utf8') + '\nbookmarkStorage',
+    { localStorage, TextEncoder, Event: class {}, location: { protocol: 'file:' },
+      window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener() {} } });
   const context = vm.createContext({
     console, Event: class { constructor(type) { this.type = type; } },
     bookmarkStorage,
@@ -88,17 +92,13 @@ function fixture(stored = {}) {
     render: () => renderCount++, skyPopulate: () => populationCount++
   });
   const run = code => vm.runInContext(code, context);
-  for (const file of ['config.js', 'appearance.js', 'appearance-presets.js']) run(fs.readFileSync(path.join(__dirname, '../web/js', file), 'utf8'));
+  for (const file of ['config.js', 'library.js', 'appearance.js', 'appearance-presets.js']) run(fs.readFileSync(path.join(__dirname, '../web/js', file), 'utf8'));
   run(`let trailScale = 1, skyScale = 1, skyCount = 1;
     function setTrailSize(value) { trailScale = value; }
     function setSkySize(value) { skyScale = value; }
     function setSkyCount(value) { skyCount = value; }
     initAppearance(); initLayoutDensity(); initAppearancePresets();`);
-  element('focusPreset').addEventListener('click', () => {
-    root.dataset.focus = root.dataset.focus === 'on' ? 'off' : 'on';
-    element('focusPreset').setAttribute('aria-pressed', String(root.dataset.focus === 'on'));
-    try { bookmarkStorage.setItem('bm-focus', root.dataset.focus); } catch {}
-  });
+  element('focusPreset').queries.span = new Element('span');
   const section = appearanceBody.children[0];
   const input = section.querySelector('input');
   const form = section.querySelector('form');
@@ -209,6 +209,28 @@ test('方案可以恢复自动配色和系统动态效果跟随，之后手动�
   assert.equal(app.snapshot().fxFollowsSystem, false);
 });
 
+test('超限方案允许本页预览，原有全部字段保持不变', () => {
+  const app = fixture({ 'bm-appearance-presets': JSON.stringify(['a'.repeat(524170)]), 'bm-skin': 'snow' });
+  const before = [...app.storage];
+  assert.equal(app.setSnapshot({ ...app.snapshot(), skin: 'paper', layout: 'table', focus: 'on' }), false);
+  assert.equal(app.root.dataset.focus, 'on');
+  assert.equal(app.root.dataset.skin, 'paper');
+  assert.deepEqual([...app.storage], before);
+});
+
+test('壁纸编码优先 WebP，回退时压缩不透明图片并保留透明度', async () => {
+  const { run } = fixture();
+  const encode = run('encodeWallpaper');
+  const canvas = (type, alpha) => ({
+    width: 1, height: 1,
+    toBlob(callback, format) { callback(format === 'image/webp' ? { type, size: 100 } : { type: format, size: 60 }); },
+    getContext: () => ({ getImageData: () => ({ data: [0, 0, 0, alpha] }) })
+  });
+  assert.equal((await encode(canvas('image/webp', 255), 'image/jpeg')).type, 'image/webp');
+  assert.equal((await encode(canvas('image/png', 255), 'image/png')).type, 'image/jpeg');
+  assert.equal((await encode(canvas('image/png', 50), 'image/png')).type, 'image/png');
+});
+
 test('打开和取消不改变外观，名称始终作为纯文本，同名保存不覆盖方案', () => {
   const app = fixture();
   const original = app.snapshot();
@@ -305,6 +327,63 @@ test('同名的重复方案只保留第一份，删除后不会再出现', () =>
   assert.deepEqual(JSON.parse(app.storage.get('bm-appearance-presets')), []);
   app.open();
   assert.equal(app.list.children[0].className, 'appearance-presets-empty');
+});
+
+test('斜移进入外观详情时保持当前页，停留或点击才切换分类', () => {
+  const app = fixture();
+  const categories = app.elements.get('appearanceCategories');
+  const panel = app.elements.get('appearancePanel');
+  const addSection = key => {
+    const trigger = app.run('document.createElement("button")');
+    const group = app.run('document.createElement("section")');
+    trigger.dataset.setting = group.dataset.settingPanel = key;
+    categories.append(trigger);
+    panel.querySelector('.appearance-body').append(group);
+    return trigger;
+  };
+  const skin = addSection('skin');
+  const wallpaper = addSection('wallpaper');
+  const hover = target => categories.fire('pointerover', { target, pointerType: 'mouse', relatedTarget: null });
+  app.run('setAppearanceOpen(true)');
+  const pending = app.run(`const pending = new Set();
+    setTimeout = callback => { pending.add(callback); return callback; };
+    clearTimeout = id => pending.delete(id);
+    pending;`);
+  const flush = () => {
+    for (const callback of [...pending]) { pending.delete(callback); callback(); }
+  };
+  hover(skin);
+  assert.equal(app.run('appearanceSection'), 'skin');
+  app.trigger.fire('pointerover', { pointerType: 'mouse', relatedTarget: null });
+  hover(app.trigger);
+  categories.fire('pointerout', { target: app.trigger, relatedTarget: panel });
+  flush();
+  assert.equal(app.list.children.length, 0, '经过方案入口不读取方案或重绘列表');
+  const body = panel.querySelector('.appearance-body');
+  body.scrollTop = 60;
+  hover(wallpaper);
+  const first = [...pending][0];
+  assert.ok(first);
+  categories.fire('pointermove', { target: wallpaper, pointerType: 'mouse', movementX: -12 });
+  assert.ok(!pending.has(first));
+  categories.fire('pointerout', { target: wallpaper, relatedTarget: panel });
+  flush();
+  assert.equal(app.run('appearanceSection'), 'skin');
+  assert.equal(skin.getAttribute('aria-expanded'), 'true');
+  assert.equal(body.scrollTop, 60);
+  hover(wallpaper);
+  flush();
+  assert.equal(app.run('appearanceSection'), 'wallpaper');
+  hover(skin);
+  categories.fire('click', { target: app.trigger });
+  assert.equal(app.run('appearanceSection'), 'presets');
+  assert.equal(app.list.children.length, 1);
+  flush();
+  assert.equal(app.run('appearanceSection'), 'presets');
+  hover(wallpaper);
+  app.elements.get('appearanceClose').click();
+  flush();
+  assert.ok(panel.hidden);
 });
 
 test('窄屏外观菜单保持可点击，鼠标经过时不提前切到子面板', () => {

@@ -54,6 +54,9 @@ class PreferenceStoreTests(TestCase):
         }
         self.assertEqual(preferences.validate(valid), valid)
         for key, value in [("bm-organizer", {"spaces": {"工作": "url"}}), ("bm-advanced", {"power": 1}),
+                           ("bm-organizer", {"spaces": {"": [href]}}),
+                           ("bm-organizer", {"spaces": {"  ": []}}),
+                           ("bm-organizer", {"styles": {"　": {"icon": "", "color": "#123456"}}}),
                            ("bm-organizer", {"styles": {"分类": {"icon": "", "color": "url(x)"}}}),
                            ("bm-advanced", {"radius": 70}), ("bm-custom", {href: {"tags": "a" * 161}})]:
             with self.subTest(key=key), self.assertRaises(ValueError):

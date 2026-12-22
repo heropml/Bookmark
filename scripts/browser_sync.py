@@ -179,30 +179,26 @@ def pick_html() -> Path | None:
 
 def sync_chrome(profile: str | None = None):
     profile, path = chrome_bookmarks_file(profile)
-    print(f"Chrome profile: {profile} ({path.name})")
-    bookmark_store.write_bookmarks_html(parse_chrome(path))
-    return bookmark_store.build()
+    bookmark_store.log(f"Chrome profile: {profile} ({path.name})")
+    return bookmark_store.write_bookmarks_html(parse_chrome(path))
 
 
 def sync_edge(profile: str | None = None):
     profile, path = edge_bookmarks_file(profile)
-    print(f"Edge profile: {profile} ({path.name})")
-    bookmark_store.write_bookmarks_html(parse_chrome(path))
-    return bookmark_store.build()
+    bookmark_store.log(f"Edge profile: {profile} ({path.name})")
+    return bookmark_store.write_bookmarks_html(parse_chrome(path))
 
 
 def sync_safari():
     path = safari_bookmarks_file()
-    print(f"Safari bookmarks: {path}")
-    bookmark_store.write_bookmarks_html(parse_safari(path))
-    return bookmark_store.build()
+    bookmark_store.log(f"Safari bookmarks: {path}")
+    return bookmark_store.write_bookmarks_html(parse_safari(path))
 
 
 def sync_chromium(browser: str):
     profile, path = chromium_bookmarks_file(browser)
-    print(f"{WINDOWS_CHROMIUM_BROWSERS[browser][0]} profile: {profile} ({path.name})")
-    bookmark_store.write_bookmarks_html(parse_chrome(path))
-    return bookmark_store.build()
+    bookmark_store.log(f"{WINDOWS_CHROMIUM_BROWSERS[browser][0]} profile: {profile} ({path.name})")
+    return bookmark_store.write_bookmarks_html(parse_chrome(path))
 
 
 def sync_html():
@@ -211,8 +207,7 @@ def sync_html():
         raise SystemExit("bookmark HTML was not selected")
     if not path.is_file():
         raise SystemExit("bookmark HTML was not found")
-    bookmark_store.replace_src(path)
-    return bookmark_store.build()
+    return bookmark_store.replace_src(path)
 
 
 def sync(browser: str):
