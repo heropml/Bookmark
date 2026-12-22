@@ -128,6 +128,13 @@ class BackupTests(TestCase):
         self.assertEqual(bookmark_store.bookmark_backups(), [])
 
 
+    def test_same_tick_resync_compares_with_the_latest_snapshot(self):
+        with patch.object(settings.time, "time_ns", return_value=settings.time.time_ns()):
+            for content in (b"previous", b"newest", b"newest"):
+                self.source.write_bytes(content)
+                bookmark_store.backup_bookmarks()
+        self.assertEqual([p.read_bytes() for p in bookmark_store.backup_files()], [b"newest", b"previous"])
+
     def test_unchanged_resync_does_not_stack_identical_backups(self):
         bookmark_store.write_bookmarks_html([bookmark("original")])
         for _ in range(4):

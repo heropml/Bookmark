@@ -4,6 +4,8 @@ import sys
 import time
 import json
 import threading
+import tempfile
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import TestCase
@@ -23,6 +25,65 @@ import updates  # noqa: E402
 
 
 class RestartTests(TestCase):
+    def test_windows_stamp_tracks_backend_content_and_skips_incomplete_copies(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(sys, "platform", "win32"):
+            target = Path(folder)
+            for script in SCRIPTS.glob("*.py"):
+                shutil.copy2(script, target)
+            with patch.object(settings, "SCRIPTS", target):
+                original = settings.backend_stamp()
+                self.assertTrue(original)
+                script = target / "weather.py"
+                script.touch()
+                self.assertEqual(settings.backend_stamp(), original)
+                script.write_bytes(script.read_bytes() + b"\n# new weather code\n")
+                self.assertNotEqual(settings.backend_stamp(), original)
+                script.unlink()
+                self.assertIsNone(settings.backend_stamp())
+
+    def test_windows_launcher_waits_for_same_installation_backend_and_page(self):
+        old = {"version": manage.APP_VERSION, "installation": settings.installation_id(),
+               "instance": "old", "can_restart": True, "bundle": "previous"}
+        new = dict(old, instance="new", bundle="updated")
+        with (patch.object(sys, "platform", "win32"), patch.object(settings, "backend_stamp", return_value="updated"),
+              patch("http.client.HTTPConnection") as client, patch.object(manage.time, "sleep"),
+              patch.object(manage, "page_ok", side_effect=[False, True]) as ready):
+            response = client.return_value.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = [json.dumps(item) for item in (
+                old, {"ok": True}, {}, dict(new, installation="other"), dict(new, bundle="previous"), new, new)]
+            manage.refresh_service(8767)
+            self.assertEqual(ready.call_count, 2)
+            calls = client.return_value.request.call_args_list
+            self.assertEqual([call.args for call in calls if call.args[0] == "POST"],
+                             [("POST", "/__bookmarks/restart")])
+
+    def test_parallel_launch_waits_for_active_restart_and_times_out_without_another_post(self):
+        service = {"version": manage.APP_VERSION, "installation": settings.installation_id(),
+                   "instance": "old", "restarting": True, "can_restart": True, "bundle": "current"}
+        with (patch.object(settings, "backend_stamp", return_value="current"),
+              patch("http.client.HTTPConnection") as client, patch.object(manage.time, "sleep"),
+              patch.object(manage.time, "monotonic", side_effect=[0, 1, 20])):
+            response = client.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps(service)
+            with self.assertRaisesRegex(SystemExit, "重启超时"):
+                manage.refresh_service(8767)
+            self.assertEqual([call.args[0] for call in client.return_value.request.call_args_list], ["GET", "GET"])
+
+    def test_restart_waits_for_active_sync_and_preference_writes(self):
+        for lock in (bookmark_server.BOOKMARK_SYNC_LOCK, bookmark_server.preferences.LOCK):
+            server = Mock()
+            started = threading.Event()
+            with patch.object(time, "sleep", side_effect=lambda _, signal=started: signal.set()):
+                with lock:
+                    worker = threading.Thread(target=bookmark_server.restart_after_update, args=(server,))
+                    worker.start()
+                    self.assertTrue(started.wait(2))
+                    server.shutdown.assert_not_called()
+                worker.join(timeout=2)
+                server.shutdown.assert_called_once()
+
     def test_installed_version_reads_disk_without_executing_it(self):
         with patch.object(Path, "read_text", return_value='APP_VERSION = "v9.0.0"\nraise RuntimeError()'):
             self.assertEqual(updates.installed_version(), "v9.0.0")
@@ -32,7 +93,7 @@ class RestartTests(TestCase):
 
     def test_listener_is_closed_before_replacing_only_this_service(self):
         order = []
-        server = Mock(restarting=True)
+        server = Mock(restarting=True, installing=False)
         server.serve_forever.side_effect = lambda: order.append("serve")
         server.server_close.side_effect = lambda: order.append("close")
         with patch.object(sys, "platform", "darwin"), patch.object(bookmark_server, "BookmarkServer", return_value=server), patch.object(os, "execv", side_effect=lambda *args: order.append("exec")) as execute:
@@ -45,7 +106,7 @@ class RestartTests(TestCase):
 
     def test_windows_closes_listener_then_starts_hidden_replacement(self):
         order = []
-        server = Mock(restarting=True)
+        server = Mock(restarting=True, installing=False)
         server.server_close.side_effect = lambda: order.append("close")
         with patch.object(sys, "platform", "win32"), patch.object(bookmark_server, "BookmarkServer", return_value=server), patch.object(bookmark_server, "start_hidden_server", side_effect=lambda port: order.append(port)), patch.object(os, "execv") as execute:
             bookmark_server.serve(8799)
@@ -122,12 +183,20 @@ class RestartHTTPTests(TestCase):
             self.assertEqual(self.read_json("/__update"), status)
         self.schedule.assert_not_called()
 
+    def test_changed_windows_backend_triggers_restart_on_refresh_even_at_same_version(self):
+        self.server.bundle_stamp = "previous"
+        with (patch.object(settings, "backend_stamp", return_value="updated"),
+              patch.object(updates, "installed_version", return_value=manage.APP_VERSION)):
+            self.assertTrue(self.read_json("/__update")["restarting"])
+        self.schedule.assert_called_once()
+
     def test_service_readiness_has_instance_without_changing_legacy_health_response(self):
         result = self.read_json("/__service")
         self.assertEqual(result, {
             "version": manage.APP_VERSION, "instance": self.server.instance,
             "installation": settings.installation_id(),
             "can_restart": sys.platform in ("win32", "darwin"),
+            **({"bundle": settings.backend_stamp()} if sys.platform == "win32" else {}),
         })
         with urlopen(self.base + "/__health", timeout=2) as response:
             self.assertEqual(response.read(), settings.HEALTH_RESPONSE)

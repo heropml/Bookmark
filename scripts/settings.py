@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -39,6 +40,39 @@ def installation_id() -> str:
 def file_stamp(path) -> str:
     stat = os.stat(path)
     return f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
+
+
+def backend_stamp() -> str | None:
+    """Identify the installed backend independently of the public release number."""
+    if PACKAGED_APP:
+        return file_stamp(sys.executable)
+    if sys.platform != "win32":
+        return None
+    digest = hashlib.sha256()
+    try:
+        for name in ("manage", "settings", "bookmark_formats", "bookmark_store", "browser_sync",
+                     "server", "site_icons", "updates", "weather", "archive_update", "shortcut", "preferences"):
+            content = (SCRIPTS / (name + ".py")).read_bytes()
+            if not content:
+                return None
+            digest.update(hashlib.sha256(content).digest())
+    except OSError:
+        return None  # Do not restart into a partially copied installation.
+    return digest.hexdigest()
+
+
+def stamp_snapshot(path: Path, existing: list[Path]) -> None:
+    """Distinguish consecutive backups even within the same Windows clock tick."""
+    now = time.time_ns()
+    try:
+        if existing:
+            previous = existing[0].stat().st_mtime_ns
+            # Don't propagate a far-future timestamp after a system clock correction.
+            if now <= previous < now + 1_000_000_000:
+                now = previous + 1_000_000
+        os.utime(path, ns=(now, now))
+    except OSError:
+        pass  # The snapshot itself was saved successfully.
 
 
 def write_atomic(path: Path, data: bytes) -> None:

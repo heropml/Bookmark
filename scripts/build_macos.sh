@@ -40,6 +40,8 @@ fi
 
 "$VENV/bin/python" -m pip install --upgrade pip >/dev/null
 "$VENV/bin/python" -m pip install 'PyInstaller>=6.0' >/dev/null
+"$VENV/bin/python" -m pip install --upgrade certifi >/dev/null
+CA_BUNDLE="$("$VENV/bin/python" -m certifi)"
 
 rm -rf "$RESOURCE_STAGE"
 while IFS= read -r path; do
@@ -60,6 +62,7 @@ rm -rf "$APP"
     --icon "$PWD/launchers/macos/Bookmark.app/Contents/Resources/AppIcon.icns" \
     --osx-bundle-identifier local.bookmark.homepage \
     --target-architecture arm64 \
+    --add-data "$CA_BUNDLE:certs" \
     --add-data "$PWD/$RESOURCE_STAGE/web:bookmark/web" \
     --add-data "$PWD/$RESOURCE_STAGE/assets:bookmark/assets" \
     --add-data "$PWD/$RESOURCE_STAGE/data/bookmarks.example.html:bookmark/data" \
@@ -71,6 +74,7 @@ rm -rf "$APP"
 
 test ! -e "$APP/Contents/Resources/bookmark/web/data.js"
 test ! -e "$APP/Contents/Resources/bookmark/data/bookmarks.html"
+test -s "$APP/Contents/Resources/certs/cacert.pem"
 plutil -replace CFBundleDisplayName -string "书签" "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"

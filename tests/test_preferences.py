@@ -248,6 +248,15 @@ class PreferenceStoreTests(TestCase):
         self.assertEqual(preferences.load(), current)
         self.assertEqual(current["values"]["bm-skin"], "paper")
 
+    def test_same_clock_tick_preserves_snapshot_order(self):
+        change(VALUES)
+        with patch.object(time, "time_ns", return_value=time.time_ns()):
+            preferences.replace({"bm-skin": "paper"})
+            preferences.replace({"bm-skin": "snow"})
+        latest, previous = preferences.backup_files()
+        self.assertEqual(preferences.read_document(latest)["values"]["bm-skin"], "paper")
+        self.assertEqual(preferences.read_document(previous)["values"], VALUES)
+
     def test_one_corrupt_backup_does_not_hide_other_backups(self):
         change(VALUES)
         with patch.object(preferences, "BACKUP_INTERVAL", 0):
@@ -334,6 +343,11 @@ class PreferenceServiceTests(ServiceTestCase):
         self.assertLess(body.index(b"BOOKMARK_PREFERENCES"), body.index(b' src="js/preferences.js"'))
         self.assertIn(current["revision"].encode(), body)
         self.assertEqual(self.request("GET", "/", {"If-None-Match": after["ETag"]})[0], 304)
+
+    def test_no_new_writes_are_started_during_restart(self):
+        self.server.restarting = True
+        self.assertEqual(self.merge(VALUES)[0], 409)
+        self.assertFalse((settings.DATA_DIR / "preferences.json").exists())
 
     def test_save_origin_and_size_checks_and_field_conflict(self):
         self.assertEqual(self.merge(VALUES, headers={"Origin": "https://evil.example"})[0], 403)

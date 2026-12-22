@@ -118,28 +118,24 @@ def main():
         service = None
         for name, content in private.items():
             assert (target / name).read_bytes() == content, name
-        report["reinstall"] = "Running test service closed; all private fixtures preserved"
-        print(report["reinstall"], flush=True)
-        run([str(python), "-B", "-X", "utf8", str(manage), "--build"])
-        service = subprocess.Popen(
-            [str(python), "-B", "-X", "utf8", str(manage), "--serve", str(port)],
-            cwd=target, creationflags=subprocess.CREATE_NO_WINDOW,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        # The installer must restore the original port without a second explicit launch.
         for _ in range(100):
             try:
                 with urlopen(f"http://127.0.0.1:{port}/__service", timeout=1) as response:
-                    assert json.load(response)["version"] == "v" + manifest["version"]
+                    replacement = json.load(response)
+                assert replacement["installation"] == status["installation"]
+                assert replacement["version"] == status["version"]
+                assert replacement["instance"] != status["instance"]
                 break
             except OSError:
-                if service.poll() is not None:
-                    raise RuntimeError("Reinstalled service exited before startup") from None
                 time.sleep(.1)
         else:
-            raise RuntimeError("Reinstalled service did not become ready")
+            raise RuntimeError("Silent reinstall did not restore the running service")
+        report["reinstall"] = "Service replaced on its original port; all private fixtures preserved"
+        print(report["reinstall"], flush=True)
         run([str(uninstaller), *flags[:3], f"/LOG={work / 'uninstall.log'}"])
-        assert service.poll() is not None, "Uninstall left the installed service running"
-        service = None
+        with socket.socket() as probe:
+            assert probe.connect_ex(("127.0.0.1", port)) != 0, "Uninstall left the service running"
         for name, content in private.items():
             assert (target / name).read_bytes() == content, name
         assert not python.exists(), "Installed runtime was not removed"

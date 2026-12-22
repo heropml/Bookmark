@@ -336,16 +336,29 @@ class BookmarkSyncHTTPTests(TestCase):
         self.assertEqual(run.call_args.args[0], ["open", browser_sync.FULL_DISK_ACCESS_SETTINGS])
         self.assertIn("Privacy_AllFiles", browser_sync.FULL_DISK_ACCESS_SETTINGS)
 
-    def post_restart(self, headers=None):
+    def post_restart(self, headers=None, path="/__bookmarks/restart"):
         request_headers = {"Origin": self.base, "X-Bookmark-Sync": "1"}
         request_headers.update(headers or {})
-        request = Request(self.base + "/__bookmarks/restart", method="POST", headers=request_headers)
+        request = Request(self.base + path, method="POST", headers=request_headers)
         try:
             response = urlopen(request, timeout=3)
         except HTTPError as error:
             response = error
         with response:
             return response.status, json.load(response)
+
+    def test_installer_can_only_stop_the_matching_idle_windows_process(self):
+        path = "/__bookmarks/prepare-install"
+        headers = {"X-Bookmark-Pid": str(os.getpid())}
+        with patch.object(sys, "platform", "win32"), patch.object(self.server, "schedule_restart") as stop:
+            self.assertEqual(self.post_restart({"X-Bookmark-Pid": "0"}, path)[0], 403)
+            self.assertEqual(self.post_restart({**headers, "Origin": "https://example.org"}, path)[0], 403)
+            with bookmark_server.BOOKMARK_SYNC_LOCK:
+                self.assertEqual(self.post_restart(headers, path)[0], 409)
+            stop.assert_not_called()
+            self.assertEqual(self.post_restart(headers, path)[0], 200)
+            with bookmark_server.BOOKMARK_SYNC_LOCK:
+                stop.assert_called_once_with(installing=True)
 
     def test_restart_schedules_existing_mechanism_after_response_on_windows_and_macos(self):
         send_json = bookmark_server.Handler.send_json

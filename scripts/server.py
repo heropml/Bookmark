@@ -35,7 +35,9 @@ IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
 def restart_after_update(server: ThreadingHTTPServer) -> None:
     """Finish the response, then ask the main loop to replace this server."""
     time.sleep(0.35)
-    server.shutdown()
+    # New writes are rejected once restarting is set. Finish any in-flight ones.
+    with updates.UPDATE_LOCK, BOOKMARK_SYNC_LOCK, preferences.LOCK:
+        server.shutdown()
 
 
 class BookmarkServer(ThreadingHTTPServer):
@@ -53,6 +55,8 @@ class BookmarkServer(ThreadingHTTPServer):
         super().__init__(*args, **kwargs)
         self.instance = uuid.uuid4().hex
         self.restarting = False
+        self.installing = False
+        self.bundle_stamp = settings.backend_stamp()
         self.restart_lock = threading.Lock()
         self.update_check = None  # (checked_at, status or UpdateError)
         # (skin, shortcut files' state) after this service last set the icon; a repeat costs nothing,
@@ -77,11 +81,19 @@ class BookmarkServer(ThreadingHTTPServer):
             self.update_check = (time.monotonic(), status)
             return dict(status)
 
-    def schedule_restart(self) -> None:
+    def backend_changed(self) -> bool:
+        version_changed = updates.installed_version() != settings.APP_VERSION
+        if not self.bundle_stamp:
+            return version_changed
+        stamp = settings.backend_stamp()
+        return bool(stamp) and (version_changed or stamp != self.bundle_stamp)
+
+    def schedule_restart(self, *, installing=False) -> None:
         with self.restart_lock:
             if self.restarting:
                 return
             self.restarting = True
+            self.installing = installing
             threading.Thread(target=restart_after_update, args=(self,), daemon=False).start()
 
 
@@ -91,7 +103,7 @@ def serve(port: int) -> None:
         server.serve_forever()
     finally:
         server.server_close()
-    if server.restarting:
+    if server.restarting and not server.installing:
         # Replace on the main thread before interpreter shutdown clears globals.
         if sys.platform == "win32":
             # Popen quotes paths containing spaces correctly on Windows.
@@ -288,7 +300,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 if settings.PACKAGED_APP:
                     self.send_json(200, self.server.update_status(refresh))
-                elif self.server.restarting or updates.installed_version() != settings.APP_VERSION:
+                elif self.server.restarting or self.server.backend_changed():
                     # The restart waits a moment before stopping, so the reply below still goes out;
                     # a kept-alive client may act on the reply before this handler returns.
                     self.server.schedule_restart()
@@ -307,6 +319,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "version": settings.APP_VERSION, "instance": self.server.instance,
                 "installation": settings.installation_id(),
                 "can_restart": sys.platform in ("win32", "darwin"),
+                **({"bundle": self.server.bundle_stamp} if self.server.bundle_stamp else {}),
+                **({"restarting": True} if self.server.restarting else {}),
             })
             return
         if parsed.path == "/__bookmarks/sync":
@@ -440,11 +454,24 @@ class Handler(SimpleHTTPRequestHandler):
         if result.get("updated"):
             self.server.schedule_restart()
 
+    def reject_post(self, message=None, status=403):
+        # Finish the response before closing. With unread request bytes Windows
+        # may reset the connection, and keep-alive could interpret them as a new request.
+        self.close_connection = True
+        self.send_json(status, {"ok": False, "message": message} if message else {"ok": False})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if 0 < size <= 4096:
+                self.connection.settimeout(.5)
+                self.rfile.read(size)
+        except (ValueError, OSError):
+            pass
+
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
         if not self.same_origin():
-            self.send_json(403, {"ok": False, "message": "请从本地书签主页操作。"})
+            self.reject_post("请从本地书签主页操作。")
             return
         if path in ("/__preferences", "/__preferences/restore"):
             self.save_preferences(path.endswith("/restore"))
@@ -472,12 +499,14 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
-        if path == "/__bookmarks/restart":
-            if sys.platform not in ("win32", "darwin"):
+        if path in ("/__bookmarks/restart", "/__bookmarks/prepare-install"):
+            installing = path.endswith("/prepare-install")
+            if sys.platform not in ("win32", "darwin") or (installing and sys.platform != "win32"):
                 self.send_error(404)
                 return
-            if self.headers.get("X-Bookmark-Sync") != "1":
-                self.send_json(403, {"ok": False, "message": "请从本地书签主页重启。"})
+            if self.headers.get("X-Bookmark-Sync") != "1" or (
+                    installing and self.headers.get("X-Bookmark-Pid") != str(os.getpid())):
+                self.reject_post("请从本地书签主页重启。")
                 return
             if not BOOKMARK_SYNC_LOCK.acquire(blocking=False):
                 self.send_json(409, {"ok": False, "message": "已有书签同步正在进行，请完成后再重启。"})
@@ -487,7 +516,10 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json(409, {"ok": False, "message": "服务正在重启，请稍后再试。"})
                     return
                 self.send_json(200, {"ok": True, "instance": self.server.instance})
-                self.server.schedule_restart()
+                if installing:
+                    self.server.schedule_restart(installing=True)
+                else:
+                    self.server.schedule_restart()
             finally:
                 BOOKMARK_SYNC_LOCK.release()
             return
@@ -557,12 +589,13 @@ class Handler(SimpleHTTPRequestHandler):
     def restore_bookmark_backup(self):
         if (self.headers.get("X-Bookmark-Sync") != "1"
                 or self.headers.get_content_type() != "application/json"):
-            self.send_json(403, {"ok": False, "message": "请从本地书签主页确认恢复。"})
+            self.reject_post("请从本地书签主页确认恢复。")
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 256:
-                raise ValueError
+                self.reject_post("请选择备份并确认恢复。", 400)
+                return
             data = json.loads(self.rfile.read(length))
             if (not isinstance(data, dict) or data.get("confirmed") is not True
                     or not isinstance(data.get("id"), str)
@@ -598,15 +631,19 @@ class Handler(SimpleHTTPRequestHandler):
             request = json.loads(self.rfile.read(size))
             if not isinstance(request, dict):
                 raise ValueError("配置请求无效")
-            if restore:
-                result = preferences.restore(request.get("id"))
-            elif "changes" in request:
-                migration = request.get("migration", False)
-                if not isinstance(migration, bool):
-                    raise ValueError("迁移标记无效")
-                result = preferences.merge(request["changes"], request.get("base"), migration=migration)
-            else:
-                result = preferences.replace(request.get("values"))
+            with preferences.LOCK:
+                if self.server.restarting:
+                    self.send_json(409, {"message": "服务正在重启，请稍后再保存配置。"})
+                    return
+                if restore:
+                    result = preferences.restore(request.get("id"))
+                elif "changes" in request:
+                    migration = request.get("migration", False)
+                    if not isinstance(migration, bool):
+                        raise ValueError("迁移标记无效")
+                    result = preferences.merge(request["changes"], request.get("base"), migration=migration)
+                else:
+                    result = preferences.replace(request.get("values"))
             self.send_json(200, result)
         except preferences.Conflict as error:
             self.send_json(409, {"message": str(error)})
@@ -618,7 +655,7 @@ class Handler(SimpleHTTPRequestHandler):
     def bookmark_tools(self):
         if (self.headers.get("X-Bookmark-Sync") != "1"
                 or self.headers.get_content_type() != "application/json"):
-            self.send_json(403, {"ok": False})
+            self.reject_post()
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -651,12 +688,13 @@ class Handler(SimpleHTTPRequestHandler):
         # rule out plain form posts that could overwrite bookmarks.
         if (self.headers.get("X-Bookmark-Sync") != "1"
                 or self.headers.get_content_type() != "application/json"):
-            self.send_json(403, {"ok": False, "message": "请从本地书签主页确认同步。"})
+            self.reject_post("请从本地书签主页确认同步。")
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 256:
-                raise ValueError
+                self.reject_post("请选择支持的浏览器，并确认同步。", 400)
+                return
             data = json.loads(self.rfile.read(length))
             preview = urlparse(self.path).path == "/__bookmarks/preview"
             if (not isinstance(data, dict) or (not preview and data.get("confirmed") is not True)

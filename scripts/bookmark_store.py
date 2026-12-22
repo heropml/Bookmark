@@ -40,7 +40,7 @@ def backup_files() -> list[Path]:
     """Snapshots this app wrote, newest first."""
     folder = settings.SRC.parent / ".bookmark-backups"
     return sorted((path for path in folder.glob("*.html") if re.fullmatch(r"[a-f0-9]{32}", path.stem)),
-                  key=lambda path: path.stat().st_mtime, reverse=True)
+                  key=lambda path: path.stat().st_mtime_ns, reverse=True)
 
 
 def backup_bookmarks() -> None:
@@ -59,6 +59,7 @@ def backup_bookmarks() -> None:
     try:
         temporary.write_bytes(content)
         temporary.replace(snapshot)
+        settings.stamp_snapshot(snapshot, existing)
     finally:
         temporary.unlink(missing_ok=True)
     for old in existing[BOOKMARK_BACKUP_LIMIT - 1:]:

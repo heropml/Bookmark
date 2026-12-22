@@ -24,7 +24,7 @@ import server
 import settings
 
 # Installers, release checks and older ZIP updaters read the version from this exact line.
-APP_VERSION = "v1.1.10"
+APP_VERSION = "v1.1.11"
 # settings reads the line above from this file; the packaged macOS app has no file to read.
 settings.APP_VERSION = APP_VERSION
 
@@ -81,11 +81,62 @@ def serve_hidden(port: int) -> None:
     raise SystemExit("server did not start")
 
 
+def refresh_service(port: int) -> None:
+    """Reuse a current service or wait for its replacement on the same port."""
+    from http.client import HTTPConnection, HTTPException
+
+    def request(path, method="GET"):
+        client = HTTPConnection("127.0.0.1", port, timeout=1)
+        try:
+            client.request(method, path, headers={"Origin": f"http://127.0.0.1:{port}", "X-Bookmark-Sync": "1"})
+            response = client.getresponse()
+            if response.status == 200:
+                result = json.loads(response.read(4096))
+                if isinstance(result, dict):
+                    return result
+        except (OSError, HTTPException, ValueError):
+            pass
+        finally:
+            client.close()
+        return {}
+
+    service = request("/__service")
+    installation = settings.installation_id()
+    if service.get("installation") != installation or not service.get("can_restart") or not service.get("instance"):
+        return
+    try:
+        running = tuple(map(int, str(service.get("version")).removeprefix("v").split(".")))
+    except ValueError:
+        return
+    current = tuple(map(int, APP_VERSION.removeprefix("v").split(".")))
+    stamp = settings.backend_stamp()
+    if len(running) != 3 or running > current or not stamp:
+        return
+    if not service.get("restarting"):
+        if running == current and service.get("bundle") == stamp:
+            return
+        # Never force a busy service to quit or start a competing writer.
+        if not request("/__bookmarks/restart", "POST").get("ok"):
+            if not request("/__service").get("restarting"):
+                return
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        time.sleep(.1)
+        ready = request("/__service")
+        if (ready.get("installation") == installation and ready.get("instance")
+                and ready["instance"] != service["instance"] and not ready.get("restarting")
+                and ready.get("version") == APP_VERSION and ready.get("bundle") == stamp and page_ok(port)):
+            return
+    raise SystemExit("书签后台重启超时，请稍后重新打开书签。")
+
+
 def local_url() -> str:
     """Reuse this directory's running service or start one, and return the page address."""
     port = pick_port()
     if not page_ok(port):
         serve_hidden(port)
+    elif settings.PACKAGED_APP or sys.platform == "win32":
+        refresh_service(port)
     version = "%s-%s" % (
         (settings.WEB_ROOT / "index.html").stat().st_mtime_ns,
         settings.DATA_JS.stat().st_mtime_ns,

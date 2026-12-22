@@ -116,7 +116,7 @@ async function checkForUpdate(refresh = false) {
         updateBtn.disabled = false;
         updateBtn.dataset.state = "error";
         updateBtn.dataset.action = "check";
-        updateBtn.title = (status.reason || "更新源证书验证失败") + "；点击重新检查";
+        updateBtn.title = "检查更新失败：" + (status.reason || "更新源证书验证失败") + "。点击重新检查";
         updateBtn.setAttribute("aria-label", updateBtn.title);
         updateNotice.hidden = false;
       }

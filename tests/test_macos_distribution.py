@@ -28,6 +28,65 @@ import updates  # noqa: E402
 
 
 class MacOSDistributionTests(TestCase):
+    def test_tls_prefers_system_roots_then_bundle_and_preserves_user_overrides(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, clear=False):
+            os.environ.pop("SSL_CERT_FILE", None)
+            os.environ.pop("SSL_CERT_DIR", None)
+            root = Path(folder)
+            system = root / "system.pem"
+            backup = root / "certs/cacert.pem"
+            with (patch.object(macos_app, "bundle_root", return_value=root / "bookmark"),
+                  patch.object(macos_app.ssl, "create_default_context") as context):
+                macos_app.configure_tls(system)
+                context.assert_called_once_with(cafile=str(system))
+                self.assertEqual(os.environ.pop("SSL_CERT_FILE"), str(system))
+                context.side_effect = [macos_app.ssl.SSLError("bad roots"), None]
+                macos_app.configure_tls(system)
+                self.assertEqual(os.environ["SSL_CERT_FILE"], str(backup))
+                context.reset_mock()
+                os.environ["SSL_CERT_FILE"] = "custom.pem"
+                macos_app.configure_tls(system)
+                self.assertEqual(os.environ.pop("SSL_CERT_FILE"), "custom.pem")
+                os.environ["SSL_CERT_DIR"] = "custom"
+                macos_app.configure_tls(system)
+                context.assert_not_called()
+
+    def test_packaged_launcher_restarts_only_its_own_stale_service(self):
+        self.packaged()
+        service = {"version": "v1.1.8", "installation": settings.installation_id(),
+                   "instance": "previous", "can_restart": True}
+        current = dict(service, version=manage.APP_VERSION, bundle=settings.file_stamp(sys.executable))
+        for skip in [current, dict(service, version="v9.0.0"), dict(service, installation="other"),
+                     dict(service, can_restart=False), dict(service, version="invalid")]:
+            with patch("http.client.HTTPConnection") as client:
+                response = client.return_value.getresponse.return_value
+                response.status = 200
+                response.read.return_value = json.dumps(skip).encode()
+                manage.refresh_service(8765)
+                self.assertEqual(client.call_count, 1)
+        for old in [service, dict(current, bundle="old")]:
+            with patch("http.client.HTTPConnection") as client, patch.object(manage.time, "sleep"), \
+                    patch.object(manage, "page_ok", return_value=True):
+                response = client.return_value.getresponse.return_value
+                response.status = 200
+                response.read.side_effect = [json.dumps(item).encode() for item in
+                                             (old, {"ok": True}, old, dict(current, instance="new"))]
+                manage.refresh_service(8765)
+                calls = client.return_value.request.call_args_list
+                self.assertEqual([call.args[0] for call in calls], ["GET", "POST", "GET", "GET"])
+                self.assertEqual(calls[1].args[1], "/__bookmarks/restart")
+                self.assertEqual(calls[1].kwargs["headers"]["Origin"], "http://127.0.0.1:8765")
+
+    def test_busy_packaged_service_is_not_forced_to_restart(self):
+        self.packaged()
+        with patch("http.client.HTTPConnection") as client:
+            response = client.return_value.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = [json.dumps({"version": "v1.1.8", "can_restart": True, "instance": "old",
+                                                     "installation": settings.installation_id()}), b'{"ok":false}', b'{}']
+            manage.refresh_service(8765)
+            self.assertEqual(client.call_count, 3)
+
     def test_runtime_preparation_refreshes_public_files_without_private_bookmarks(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

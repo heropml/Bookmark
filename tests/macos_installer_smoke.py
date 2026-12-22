@@ -17,6 +17,7 @@ from build_installer import app_version  # noqa: E402
 def main():
     app = ROOT / "dist/Bookmark.app"
     resources = app / "Contents/Resources/bookmark"
+    assert b"BEGIN CERTIFICATE" in (resources.parent / "certs/cacert.pem").read_bytes()
     for name in ("web/data.js", "data/bookmarks.html", "data/preferences.json", "data/.preferences-backups"):
         assert not (resources / name).exists(), f"Private content in bundle: {name}"
     for name in ("web/js/preferences.js", "web/js/preferences-ui.js"):

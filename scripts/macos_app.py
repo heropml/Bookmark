@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shutil
+import ssl
 import sys
 import uuid
 import webbrowser
@@ -24,6 +25,20 @@ PRIVATE_TREES = ("data/.update-backups/", "data/.update-stage-", "data/.site-ico
 
 def bundle_root() -> Path:
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "bookmark"
+
+
+def configure_tls(system_ca: Path = Path("/etc/ssl/cert.pem")) -> None:
+    """Frozen OpenSSL may still look for roots under the build machine's Python prefix."""
+    if os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR"):
+        return
+    for path in (system_ca, bundle_root().parent / "certs/cacert.pem"):
+        try:
+            ssl.create_default_context(cafile=str(path))
+        except OSError:
+            continue
+        # urllib and HTTPSConnection both create their own default contexts.
+        os.environ["SSL_CERT_FILE"] = str(path)
+        return
 
 
 def user_root() -> Path:
@@ -132,6 +147,7 @@ def open_page(manage) -> None:
 
 
 def main() -> None:
+    configure_tls()
     os.environ["BOOKMARK_ROOT"] = str(prepare_runtime())
     os.environ["BOOKMARK_PACKAGED"] = "1"
     import manage

@@ -184,9 +184,14 @@ def backups():
 
 
 def snapshot_due():
+    if BACKUP_INTERVAL <= 0:
+        return True
     try:
         newest = backup_files()[:1]
-        return not newest or time.time() - newest[0].stat().st_mtime >= BACKUP_INTERVAL
+        if not newest:
+            return True
+        age = time.time() - newest[0].stat().st_mtime
+        return age < -1 or age >= BACKUP_INTERVAL
     except OSError:
         # Unknown history: keeping an extra snapshot is safer than skipping one.
         return True
@@ -200,8 +205,13 @@ def write(current, values, snapshot):
     if current["exists"] and (snapshot or snapshot_due()):
         folder = settings.DATA_DIR / ".preferences-backups"
         folder.mkdir(exist_ok=True)
-        settings.write_atomic(folder / (uuid.uuid4().hex + ".json"),
-                              (settings.DATA_DIR / "preferences.json").read_bytes())
+        try:
+            latest = backup_files()[:1]
+        except OSError:
+            latest = []
+        path = folder / (uuid.uuid4().hex + ".json")
+        settings.write_atomic(path, (settings.DATA_DIR / "preferences.json").read_bytes())
+        settings.stamp_snapshot(path, latest)
     document = {"format": 1, "revision": uuid.uuid4().hex,
                 "updated": time.time(), "values": values}
     settings.write_atomic(settings.DATA_DIR / "preferences.json",

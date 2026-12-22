@@ -154,7 +154,7 @@ def build(root: Path, output: Path, compiler: Path, *, test_install: bool = Fals
     if not installer.is_file():
         raise ValueError("Compiler returned without producing an installer")
     digest = hashlib.sha256(installer.read_bytes()).hexdigest()
-    (output / f"{filename}.sha256").write_text(f"{digest}  {installer.name}\n", encoding="utf-8")
+    (output / f"{filename}.sha256").write_bytes(f"{digest}  {installer.name}\n".encode("utf-8"))
     (output / f"{filename}.manifest.json").write_text(
         json.dumps({"version": version, "files": manifest}, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
