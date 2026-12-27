@@ -1,3 +1,13 @@
+function themeFaviconUrl(skin) {
+  const version = window.BOOKMARK_PREFERENCES?.faviconVersions?.[skin];
+  return "/__favicon?skin=" + encodeURIComponent(skin) + (version ? "&v=" + encodeURIComponent(version) : "");
+}
+
+function themePreviewUrl(skin) {
+  // The largest swatch is 48 CSS pixels. Leave the multi-size ICO to browser tabs.
+  return themeFaviconUrl(skin) + "&preview=" + (window.devicePixelRatio > 2.5 ? 256 : 128);
+}
+
 try {
   const url = new URL(location.href);
   if (url.searchParams.get("window") === "maximized") {
@@ -42,6 +52,6 @@ try {
   const fav = document.createElement("link");
   fav.rel = "icon";
   fav.id = "fav";
-  fav.href = "/__favicon?skin=" + encodeURIComponent(s || "aurora");
+  fav.href = themeFaviconUrl(s || "aurora");
   document.head.appendChild(fav);
 } catch (e) {}

@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 function fixture() {
   const context = vm.createContext({ URL });
-  for (const name of ["organizer", "advanced", "navigation", "pinyin"]) {
+  for (const name of ["organizer", "appearance-art", "advanced", "navigation", "pinyin"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/js", name + ".js"), "utf8"), context);
   }
   return context;
@@ -83,6 +83,7 @@ function advancedPage(value) {
     },
     appearancePanel: element(), appearanceCategories: { append: child => categories.push(child) },
     appearanceChoices: { skin: { value: () => "paper" } },
+    syncShortcutIcon: skin => { context.launcherSkin = skin; },
     bookmarkStorage: { getItem: key => stored.get(key) },
     readJson: key => JSON.parse(stored.get(key)), matchMedia: () => ({ matches: false }),
     setInterval() {}, Event: class {}, window: { addEventListener() {}, dispatchEvent() {} }
@@ -90,6 +91,15 @@ function advancedPage(value) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/js/bootstrap.js"), "utf8"), context);
   return { context, root, css, fav, field, ranges, handlers, status, categories, fonts, colors, power, reset };
 }
+
+test("自动昼夜启用和关闭时，启动图标跟随实际显示的主题", () => {
+  const { context, root } = advancedPage("{}");
+  context.initAdvanced();
+  vm.runInContext("applyAdvanced({ dayNight: true }, false)", context);
+  assert.equal(context.launcherSkin, root.dataset.skin);
+  vm.runInContext("applyAdvanced({}, false)", context);
+  assert.equal(context.launcherSkin, "paper");
+});
 
 test("高级设置排在外观方案之后，字体、强调色和开关随配置恢复和重置", () => {
   const app = fs.readFileSync(path.join(__dirname, "../web/js/app.js"), "utf8");

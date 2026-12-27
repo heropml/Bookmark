@@ -156,11 +156,11 @@ test('失焦时保留天气和画布，恢复焦点复用原粒子，暂停期�
 });
 
 test('新图标动效同时具有列表预览与书签卡片动画规则', () => {
-  const appearanceJs = fs.readFileSync(path.join(__dirname, '../web/js/appearance.js'), 'utf8');
+  const previews = vm.runInNewContext(script('appearance-art.js') + '\nappearanceArt');
   const appearanceCss = fs.readFileSync(path.join(__dirname, '../web/css/appearance.css'), 'utf8');
   const motionCss = fs.readFileSync(path.join(__dirname, '../web/css/motion.css'), 'utf8');
   for (const id of NEW_MOTIONS) {
-    assert.match(appearanceJs, new RegExp('\\n  ' + id + ': `'));
+    assert.match(previews.choice('motion', id), /class="motion-anim /);
     assert.match(motionCss, new RegExp('data-motion="' + id + '"'));
   }
   for (const preview of ['flip', 'jitter', 'focus', 'glide', 'twist', 'flash', 'drift', 'heart']) {
@@ -205,7 +205,7 @@ function fxChoice({ stored, fx = 'on' } = {}) {
     bookmarkStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     matchMedia: () => ({ matches: false, addEventListener: (type, callback) => { mediaChange = callback; } })
   });
-  for (const file of ['config.js', 'appearance.js']) vm.runInContext(script(file), context, { filename: file });
+  for (const file of ['config.js', 'appearance-art.js', 'appearance.js']) vm.runInContext(script(file), context, { filename: file });
   vm.runInContext('setupChoice(FX, "fx", "fxChoices")', context);
   return {
     storage, root,

@@ -44,6 +44,16 @@ fi
 CA_BUNDLE="$("$VENV/bin/python" -m certifi)"
 
 rm -rf "$RESOURCE_STAGE"
+# Include the same required page assets as the Windows installer even before
+# they enter the Git index. Do not sweep untracked files such as web/data.js.
+{
+    git ls-files
+    python3.11 -c 'import sys; sys.path.insert(0, "scripts")
+from build_installer import REQUIRED
+for name in REQUIRED:
+    if name.startswith("web/"):
+        print(name)'
+} | LC_ALL=C sort -u > "$BUILD_DIR/resource-files.txt"
 while IFS= read -r path; do
     case "$path" in
         web/*|assets/*|data/bookmarks.example.html)
@@ -51,7 +61,7 @@ while IFS= read -r path; do
             cp -p "$path" "$RESOURCE_STAGE/$path"
             ;;
     esac
-done < <(git ls-files)
+done < "$BUILD_DIR/resource-files.txt"
 
 rm -rf "$APP"
 "$VENV/bin/python" -m PyInstaller \
@@ -79,6 +89,22 @@ plutil -replace CFBundleDisplayName -string "书签" "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace LSUIElement -bool true "$APP/Contents/Info.plist"
+PLUGIN="$APP/Contents/PlugIns/Bookmark.docktileplugin"
+mkdir -p "$PLUGIN/Contents/MacOS" "$PLUGIN/Contents/Resources"
+# The default theme already ships as AppIcon.icns. Keep other Retina resources
+# inside the plug-in, out of the HTTP service and its per-user resource copy.
+for file in "$RESOURCE_STAGE"/assets/icons/icon-*.ico; do
+    skin="${file##*/icon-}"
+    skin="${skin%.ico}"
+    if [ "$skin" != "aurora" ]; then
+        cp "launchers/macos/DockIcons/$skin.icns" "$PLUGIN/Contents/Resources/"
+    fi
+done
+cp launchers/macos/BookmarkDockTile.plist "$PLUGIN/Contents/Info.plist"
+xcrun clang -arch arm64 -mmacosx-version-min=11.0 -fobjc-arc -bundle -framework AppKit \
+    launchers/macos/BookmarkDockTile.m -o "$PLUGIN/Contents/MacOS/BookmarkDockTile"
+plutil -replace NSDockTilePlugIn -string "Bookmark.docktileplugin" "$APP/Contents/Info.plist"
+codesign --force --sign - "$PLUGIN"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 

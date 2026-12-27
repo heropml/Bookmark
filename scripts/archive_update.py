@@ -300,6 +300,9 @@ def install(root, version, progress=None):
         for path, item in files.items():
             if path.startswith("runtime/") and sys.platform != "win32":
                 continue
+            # The Windows installer and launcher never use the macOS Dock resources.
+            if sys.platform == "win32" and path.startswith("launchers/macos/"):
+                continue
             dest = _destination(root, path)
             previous = _file_hash(dest)
             if previous == item["sha"]:

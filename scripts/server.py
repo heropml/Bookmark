@@ -139,8 +139,8 @@ class Handler(SimpleHTTPRequestHandler):
     # Keep-alive lets one page load reuse a few connections instead of opening one per file.
     protocol_version = "HTTP/1.1"
     timeout = 30  # an idle kept-alive connection releases its thread
-    etag = None  # set by send_head for the response being written
-    immutable = False  # set by send_head for a stamped asset URL
+    etag = None  # for the response being written
+    immutable = False  # for a stamped asset URL
     connection_header = False  # whether this response already says how the connection ends
 
     def __init__(self, *args, **kwargs):
@@ -198,12 +198,24 @@ class Handler(SimpleHTTPRequestHandler):
         with open(path, encoding="utf-8") as stream:
             page = stream.read()
         if "<!-- bookmark-preferences -->" in page:
+            from shortcut import SKINS, icon_path
+
             try:
                 snapshot = preferences.load()
             except (OSError, ValueError, TypeError):
                 snapshot = {"error": "无法读取本地配置，已停止自动保存。请检查配置文件或目录权限。"}
             snapshot["installation"] = settings.installation_id()
             snapshot["iconRevision"] = site_icons.cache_revision()
+            # Browsers can reuse a tab icon by URL without revalidating its ETag.
+            versions = {}
+            for skin in SKINS:
+                try:
+                    versions[skin] = settings.file_stamp(icon_path(skin))
+                except OSError:
+                    continue  # A missing icon must not prevent the homepage from loading.
+            snapshot["faviconVersions"] = versions
+            if settings.PACKAGED_APP and sys.platform == "darwin":
+                snapshot["dockIcon"] = True
             # This precedes bootstrap and all deferred modules, so a cleared browser never
             # initializes pins from an empty cache. Escape HTML, including user preset names.
             payload = json.dumps(snapshot, ensure_ascii=True).replace("<", "\\u003c").replace("&", "\\u0026")
@@ -256,7 +268,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.connection_header = False
         # Other sites may not embed these files, e.g. <script src=".../data.js"> to read bookmarks.
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        if self.revalidated():
+        if etag or self.revalidated():
             # Revalidate on every load so upgrades and syncs show at once; unchanged files answer
             # 304 and keep the browser's compiled script cache. Stamped assets need no check.
             self.send_header("Cache-Control", IMMUTABLE_CACHE if immutable else "no-cache")
@@ -355,29 +367,31 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_site_icon(site_icons.site_icon_host((parse_qs(parsed.query).get("host") or [""])[0]))
             return
         if parsed.path == "/__favicon":
-            skin = (parse_qs(parsed.query).get("skin") or [""])[0]
-            try:
-                from shortcut import icon_path
+            import shortcut
 
-                icon = icon_path(skin)
-                # Each skin has its own address; revalidate instead of resending ~100 KB each load.
-                etag = f'"{settings.file_stamp(icon)}"'
-                if etag in self.headers.get("If-None-Match", ""):
+            query = parse_qs(parsed.query)
+            preview = query.get("preview", [""])[0]
+            size = int(preview) if preview in ("128", "256") else None
+            try:
+                icon = shortcut.icon_path(query.get("skin", [""])[0])
+                stamp = settings.file_stamp(icon)
+                self.immutable = query.get("v") == [stamp]
+                self.etag = f'"{stamp}-{size}"' if size else f'"{stamp}"'
+                if self.etag in self.headers.get("If-None-Match", ""):
                     self.send_response(304)
-                    self.send_header("Cache-Control", "no-cache")
-                    self.send_header("ETag", etag)
                     self.end_headers()
                     return
-                data = icon.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "image/x-icon")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("ETag", etag)
-                self.end_headers()
-                self.wfile.write(data)
+                frame = shortcut.icon_preview(icon, size) if size else None
+                data = frame or icon.read_bytes()
             except OSError:
+                self.etag, self.immutable = None, False
                 self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png" if frame else "image/x-icon")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
             return
         return super().do_GET()
 
@@ -524,19 +538,19 @@ class Handler(SimpleHTTPRequestHandler):
                 BOOKMARK_SYNC_LOCK.release()
             return
         if path == "/__icon":
-            if sys.platform != "win32":
-                # Only Windows has a shortcut whose icon can follow the skin.
-                self.send_response(204)
-                self.end_headers()
-                return
             skin = (parse_qs(parsed.query).get("skin") or [""])[0]
             try:
-                # Rewriting the shortcut starts cscript; the same icon again changes nothing.
-                from shortcut import set_icon, shortcut_state
+                if sys.platform == "darwin" and settings.PACKAGED_APP:
+                    from shortcut import set_dock_icon
 
-                if self.server.icon_applied != (skin, shortcut_state()):
-                    set_icon(skin)
-                    self.server.icon_applied = (skin, shortcut_state())
+                    set_dock_icon(skin)
+                elif sys.platform == "win32":
+                    # Rewriting the shortcut starts cscript; the same icon again changes nothing.
+                    from shortcut import set_icon, shortcut_state
+
+                    if self.server.icon_applied != (skin, shortcut_state()):
+                        set_icon(skin)
+                        self.server.icon_applied = (skin, shortcut_state())
                 self.send_response(204)
                 self.end_headers()
             except (Exception, SystemExit):

@@ -252,6 +252,19 @@ class AssetCacheTests(ServiceTestCase):
 
 
 class FaviconTests(ServiceTestCase):
+    def test_replacing_a_theme_icon_changes_its_url_version_and_page_etag(self):
+        (self.web / "index.html").write_text("<html><!-- bookmark-preferences --></html>")
+        icon = self.web / "icon-celadon.ico"
+        icon.write_bytes(b"old")
+        with patch("shortcut.ICON_DIR", self.web), patch.object(bookmark_server.preferences, "load", return_value={}):
+            _, headers, page = self.request("GET", "/")
+            self.assertIn(f'"celadon": "{settings.file_stamp(icon)}"'.encode(), page)
+            icon.write_bytes(b"new artwork")
+            status, _, updated = self.request("GET", "/", {"If-None-Match": headers["ETag"]})
+            self.assertEqual(status, 200)
+            self.assertIn(f'"celadon": "{settings.file_stamp(icon)}"'.encode(), updated)
+            self.assertNotEqual(page, updated)
+
     def test_favicon_is_revalidated_instead_of_resent(self):
         icon = self.web / "icon.ico"
         icon.write_bytes(b"\0" * 2048)
@@ -262,6 +275,31 @@ class FaviconTests(ServiceTestCase):
             self.assertEqual(headers["Cache-Control"], "no-cache")
             status, _, body = self.request("GET", "/__favicon?skin=aurora", {"If-None-Match": headers["ETag"]})
         self.assertEqual((status, body), (304, b""))
+
+    def test_preview_cache_tracks_both_size_and_icon_version(self):
+        icon = ROOT / "assets/icons/icon-aurora.ico"
+        url = "/__favicon?skin=aurora&v=" + settings.file_stamp(icon)
+        with patch("shortcut.ICON_DIR", icon.parent):
+            status, headers, original = self.request("GET", url)
+            self.assertEqual((status, original), (200, icon.read_bytes()))
+            self.assertEqual(headers["Cache-Control"], bookmark_server.IMMUTABLE_CACHE)
+            for size in (128, 256):
+                preview = f"{url}&preview={size}"
+                status, headers, body = self.request("GET", preview, {"If-None-Match": headers["ETag"]})
+                self.assertEqual((status, headers["Content-Type"]), (200, "image/png"))
+                self.assertEqual(body[16:24], size.to_bytes(4, "big") * 2)
+                self.assertLess(len(body), len(original))
+                self.assertEqual(headers["Cache-Control"], bookmark_server.IMMUTABLE_CACHE)
+                status, cached, body = self.request("GET", preview, {"If-None-Match": headers["ETag"]})
+                self.assertEqual((status, cached["ETag"], body), (304, headers["ETag"], b""))
+            _, stale, _ = self.request("GET", "/__favicon?skin=aurora&preview=128&v=old")
+            self.assertEqual(stale["Cache-Control"], "no-cache")
+
+    def test_legacy_icon_without_a_preview_frame_falls_back_to_ico(self):
+        (self.web / "icon-aurora.ico").write_bytes(b"legacy")
+        with patch("shortcut.ICON_DIR", self.web):
+            status, headers, data = self.request("GET", "/__favicon?skin=aurora&preview=128")
+        self.assertEqual((status, headers["Content-Type"], data), (200, "image/x-icon", b"legacy"))
 
 
 class WeatherCacheTests(ServiceTestCase):
@@ -294,6 +332,19 @@ class WeatherCacheTests(ServiceTestCase):
 
 
 class ShortcutIconTests(ServiceTestCase):
+    def test_dock_only_publishes_valid_changes_from_the_packaged_homepage(self):
+        with (patch.object(sys, "platform", "darwin"), patch.object(settings, "PACKAGED_APP", True),
+              patch.object(settings, "DATA_DIR", self.web.parent), patch("shortcut.subprocess.run") as notify):
+            path = settings.DATA_DIR / ".dock-skin"
+            page = {"Origin": self.page}
+            self.assertEqual(self.request("POST", "/__icon?skin=cyber", {"Origin": "https://evil.example"})[0], 403)
+            self.assertEqual(self.request("POST", "/__icon?skin=../unknown", page)[0], 400)
+            self.assertFalse(path.exists())
+            for skin in ("cyber", "cyber", "snow"):
+                self.assertEqual(self.request("POST", f"/__icon?skin={skin}", page)[0], 204)
+                self.assertEqual(path.read_text(), skin)
+            self.assertEqual(notify.call_count, 2)
+
     def icons(self, changed, state):
         def set_icon(skin):
             changed.append(skin)

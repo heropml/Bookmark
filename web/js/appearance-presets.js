@@ -86,7 +86,7 @@ function initAppearancePresets() {
   trigger.type = "button";
   trigger.id = "appearancePresetsBtn";
   trigger.className = "appearance-category appearance-presets-trigger";
-  trigger.innerHTML = `<span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><rect x="7" y="8" width="30" height="32" rx="6" fill="currentColor" opacity=".15" transform="rotate(-12 22 24)"/><g class="art-animated art-card"><rect x="15" y="7" width="30" height="34" rx="6" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-opacity=".65"/><path d="M25 7v16l5-3 5 3V7" fill="currentColor" fill-opacity=".65"/><path d="M23 30h14M23 35h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g></svg></span>
+  trigger.innerHTML = `${appearanceArt.category("presets")}
     <span class="appearance-category-copy"><b>外观方案</b><small>保存与切换外观</small></span>
     <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
   trigger.dataset.setting = "presets";
@@ -142,6 +142,15 @@ function initAppearancePresets() {
       const settings = preset.settings;
       description.textContent = SKINS.find(x => x.id === settings.skin).name + " · " + LAYOUTS.find(x => x.id === settings.layout).name + " · " + settings.density + "%";
       copy.append(name, description);
+      const skin = settings.advanced?.dayNight ? daytimeSkin() :
+        settings.skin === "auto" ? autoSkin() : settings.skin;
+      if (window.BOOKMARK_PREFERENCES?.faviconVersions?.[skin]) {
+        const icon = document.createElement("img");
+        icon.src = themePreviewUrl(skin);
+        icon.alt = "";
+        icon.loading = "lazy";
+        copy.append(icon);
+      }
       const actions = document.createElement("div");
       actions.className = "appearance-preset-actions";
       for (const [label, action] of [["应用", () => {

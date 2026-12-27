@@ -37,7 +37,7 @@
   <canvas id="fx-canvas" aria-hidden="true"></canvas>
   <div id="folderNameTooltip" class="folder-name-tooltip" role="tooltip" hidden></div>
   <div class="app-meta">
-    <div id="appVersion" class="app-version" aria-label="当前版本">v1.1.11</div>
+    <div id="appVersion" class="app-version" aria-label="当前版本">v1.1.12</div>
     <div id="updateNotice" class="update-notice" hidden>
       <button type="button" id="updateBtn" class="update-action" aria-label="发现新版本，点击升级" title="发现新版本，点击升级"></button>
     </div>
@@ -103,47 +103,39 @@
           <button type="button" id="serviceRestartBtn" class="appearance-service-action" title="重启书签" aria-label="重启书签" aria-haspopup="dialog" aria-controls="serviceRestartDialog" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2 5"/></svg>
           </button>
-          <button type="button" id="appearanceMenuClose" class="appearance-close" aria-label="关闭外观菜单">×</button>
+          <button type="button" id="appearanceMenuClose" class="appearance-close" aria-label="关闭外观菜单"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </div>
       </div>
       <div id="appearanceCategories" class="appearance-categories">
         <button type="button" class="appearance-category" data-setting="skin" aria-expanded="false" aria-controls="appearancePanel">
-          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><defs><linearGradient id="menuPrism" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#38bdf8"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#fb7185"/></linearGradient></defs><circle cx="26" cy="24" r="14" fill="url(#menuPrism)" opacity=".22"/><circle cx="26" cy="24" r="9" fill="url(#menuPrism)"/><g class="art-orbit"><ellipse cx="26" cy="24" rx="23" ry="10" fill="none" stroke="url(#menuPrism)" stroke-width="2" transform="rotate(-32 26 24)"/><circle cx="44" cy="12" r="3" fill="#38bdf8"/><circle cx="9" cy="35" r="2.5" fill="#fb7185"/></g><path d="m27 17 2 4-4-1" fill="#fff" opacity=".8"/></svg></span>
           <span class="appearance-category-copy"><b>页面主题</b><small data-setting-summary="skin"></small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
         <button type="button" class="appearance-category" data-setting="icon" aria-expanded="false" aria-controls="appearancePanel">
-          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><defs><linearGradient id="menuIcon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><rect x="8" y="7" width="28" height="32" rx="8" fill="currentColor" opacity=".16" transform="rotate(-15 22 23)"/><g class="art-animated art-card"><rect x="16" y="10" width="28" height="32" rx="8" fill="url(#menuIcon)" stroke="#fff" stroke-opacity=".4" transform="rotate(10 30 26)"/><path d="m29 17 2.8 6 6.5.8-4.8 4.4 1.2 6.4-5.7-3.3-5.7 3.3 1.2-6.4-4.8-4.4 6.5-.8Z" fill="#fff" opacity=".94"/></g></svg></span>
           <span class="appearance-category-copy"><b>网站图标</b><small data-setting-summary="icon"></small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
         <button type="button" class="appearance-category" data-setting="layout" aria-expanded="false" aria-controls="appearancePanel">
-          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><rect x="5" y="8" width="42" height="32" rx="6" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-opacity=".65"/><path d="M5 16h42M16 16v24" stroke="currentColor" stroke-opacity=".45"/><circle cx="10" cy="12" r="1.2" fill="currentColor"/><circle cx="14" cy="12" r="1.2" fill="currentColor" opacity=".5"/><g><rect class="art-animated art-tile" x="21" y="21" width="9" height="6" rx="2" fill="currentColor"/><rect class="art-animated art-tile" x="33" y="21" width="9" height="6" rx="2" fill="currentColor" opacity=".55"/><rect class="art-animated art-tile" x="21" y="30" width="9" height="5" rx="2" fill="currentColor" opacity=".55"/><rect class="art-animated art-tile" x="33" y="30" width="9" height="5" rx="2" fill="currentColor" opacity=".3"/></g></svg></span>
           <span class="appearance-category-copy"><b>页面布局</b><small data-setting-summary="layout"></small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
         <button type="button" class="appearance-category" data-setting="motion" aria-expanded="false" aria-controls="appearancePanel">
-          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><ellipse cx="28" cy="26" rx="20" ry="16" fill="currentColor" opacity=".07"/><path d="M7 18h10M3 25h12M8 32h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity=".45"/><g class="art-animated art-bolt"><path d="m30 6-12 21h11l-3 16 17-23H31l4-14Z" fill="currentColor"/><path d="m31 10-6 13h7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" opacity=".75"/></g></svg></span>
           <span class="appearance-category-copy"><b>图标动效</b><small data-setting-summary="motion"></small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
         <button type="button" class="appearance-category" data-setting="trail" aria-expanded="false" aria-controls="appearancePanel">
-          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><path d="M4 37c16 0 7-23 22-19s9 17 22-9" fill="none" stroke="currentColor" stroke-opacity=".18" stroke-width="7" stroke-linecap="round"/><path d="M4 37c16 0 7-23 22-19s9 17 22-9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" class="art-animated art-stream" stroke-dasharray="1 6"/><path class="art-animated art-spark" d="m34 10 3-7 3 7 7 3-7 3-3 7-3-7-7-3Z" fill="currentColor"/><circle cx="17" cy="28" r="3" fill="#a78bfa"/><circle cx="6" cy="38" r="2" fill="#38bdf8"/><circle cx="26" cy="35" r="1.6" fill="currentColor" opacity=".6"/></svg></span>
           <span class="appearance-category-copy"><b>鼠标拖尾</b><small data-setting-summary="trail"></small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
         <button type="button" class="appearance-category" data-setting="sky" aria-expanded="false" aria-controls="appearancePanel">
-          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><circle cx="26" cy="24" r="18" fill="currentColor" opacity=".1"/><g class="art-orbit"><path d="m10 29 12-16 15 9 7-14M22 13l8 25 7-16" fill="none" stroke="currentColor" stroke-opacity=".38" stroke-width="1.2"/><circle cx="10" cy="29" r="2.3" fill="#38bdf8"/><circle cx="22" cy="13" r="3" fill="currentColor"/><circle cx="37" cy="22" r="2.5" fill="#38bdf8"/><circle cx="30" cy="38" r="2" fill="currentColor"/><path d="m44 3 1.7 4.3L50 9l-4.3 1.7L44 15l-1.7-4.3L38 9l4.3-1.7Z" fill="currentColor"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="44" cy="36" r="1" fill="currentColor"/></g></svg></span>
           <span class="appearance-category-copy"><b>背景特效</b><small data-setting-summary="sky"></small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
         <button type="button" class="appearance-category" data-setting="fx" aria-expanded="false" aria-controls="appearancePanel">
-          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none"><circle cx="26" cy="24" r="20" fill="currentColor" opacity=".07"/><circle class="art-orbit" cx="26" cy="24" r="19" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="3 5"/><g class="art-animated art-power"><path d="M18 13a14 14 0 1 0 16 0" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><path d="M26 7v17" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><circle cx="26" cy="39" r="1.6" fill="#fff" opacity=".8"/></g></svg></span>
           <span class="appearance-category-copy"><b>动态效果</b><small data-setting-summary="fx"></small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
         <button type="button" class="appearance-category" data-setting="wallpaper" aria-expanded="false" aria-controls="appearancePanel">
-          <span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="7" width="42" height="34" rx="7" fill="currentColor" fill-opacity=".1"/><circle class="art-animated art-sun" cx="17" cy="18" r="4" fill="#f9c667" stroke="none"/><path d="M6 34l11-9 6 5 11-13 12 14v4a5 5 0 0 1-5 5H11a5 5 0 0 1-5-5Z" fill="currentColor" fill-opacity=".4"/></svg></span>
           <span class="appearance-category-copy"><b>本地壁纸</b><small id="wallpaperSummary">使用主题背景</small></span>
           <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
         </button>
@@ -151,13 +143,13 @@
     </div>
     <div id="appearancePanel" class="appearance-panel appearance-detail" hidden role="dialog" aria-labelledby="appearanceTitle" aria-describedby="appearanceDescription">
       <div class="appearance-head">
-        <button type="button" id="appearanceBack" class="appearance-back" aria-label="返回外观菜单">‹</button>
+        <button type="button" id="appearanceBack" class="appearance-back" aria-label="返回外观菜单"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
         <strong id="appearanceTitle">页面主题</strong>
-        <button type="button" id="appearanceClose" class="appearance-close" aria-label="关闭功能设置">×</button>
+        <button type="button" id="appearanceClose" class="appearance-close" aria-label="关闭功能设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
       <p id="appearanceDescription" class="appearance-description"></p>
       <div class="appearance-body">
-        <section class="appearance-group" data-setting-panel="skin" data-title="页面主题" data-description="选择整页配色。「自动」跟随系统深浅色，切换时同步快捷方式图标。" hidden>
+        <section class="appearance-group" data-setting-panel="skin" data-title="页面主题" data-description="「自动」跟随系统深浅色。标签页、Windows 快捷方式和 macOS 程序坞图标随主题切换。" hidden>
           <div id="skinChoices" class="choice-grid"></div>
         </section>
         <section class="appearance-group wallpaper-options" data-setting-panel="wallpaper" data-title="本地壁纸" data-description="图片仅保存在当前浏览器，不随配置导出。专注模式会暂时隐藏壁纸。" hidden>
@@ -188,9 +180,9 @@
           <div class="layout-density">
             <div class="layout-density-head" title="缩小卡片后，每行可以显示更多书签。"><strong>书签密度</strong><span id="layoutDensityLabel">标准</span></div>
             <div class="layout-density-controls" role="group" aria-label="书签密度调整">
-              <button type="button" id="layoutDensityOut" aria-label="缩小书签卡片" title="缩小书签卡片">−</button>
+              <button type="button" id="layoutDensityOut" aria-label="缩小书签卡片" title="缩小书签卡片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
               <button type="button" id="layoutDensityReset" class="layout-density-value" title="恢复标准密度">100%</button>
-              <button type="button" id="layoutDensityIn" aria-label="放大书签卡片" title="放大书签卡片">+</button>
+              <button type="button" id="layoutDensityIn" aria-label="放大书签卡片" title="放大书签卡片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
             </div>
           </div>
         </section>
@@ -201,9 +193,9 @@
           <div id="trailChoices" class="choice-grid trail-grid"></div>
           <div class="trail-size-row">
             <span class="trail-size-label">大小</span>
-            <button type="button" id="trailSizeDown" class="trail-size-btn" aria-label="缩小">−</button>
+            <button type="button" id="trailSizeDown" class="trail-size-btn" aria-label="缩小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
             <input id="trailSize" class="trail-size" type="range" min="50" max="250" step="10" value="100" aria-label="拖尾大小" />
-            <button type="button" id="trailSizeUp" class="trail-size-btn" aria-label="放大">+</button>
+            <button type="button" id="trailSizeUp" class="trail-size-btn" aria-label="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
             <span id="trailSizeVal" class="trail-size-val">1.0×</span>
           </div>
         </section>
@@ -211,16 +203,16 @@
           <div id="skyChoices" class="choice-grid sky-grid"></div>
           <div class="trail-size-row">
             <span class="trail-size-label">大小</span>
-            <button type="button" id="skySizeDown" class="trail-size-btn" aria-label="缩小">−</button>
+            <button type="button" id="skySizeDown" class="trail-size-btn" aria-label="缩小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
             <input id="skySize" class="trail-size" type="range" min="50" max="250" step="10" value="100" aria-label="特效大小" />
-            <button type="button" id="skySizeUp" class="trail-size-btn" aria-label="放大">+</button>
+            <button type="button" id="skySizeUp" class="trail-size-btn" aria-label="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
             <span id="skySizeVal" class="trail-size-val">1.0×</span>
           </div>
           <div class="trail-size-row">
             <span class="trail-size-label">数量</span>
-            <button type="button" id="skyCountDown" class="trail-size-btn" aria-label="减少">−</button>
+            <button type="button" id="skyCountDown" class="trail-size-btn" aria-label="减少"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
             <input id="skyCount" class="trail-size" type="range" min="25" max="250" step="25" value="100" aria-label="特效数量" />
-            <button type="button" id="skyCountUp" class="trail-size-btn" aria-label="增多">+</button>
+            <button type="button" id="skyCountUp" class="trail-size-btn" aria-label="增多"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
             <span id="skyCountVal" class="trail-size-val">1.0×</span>
           </div>
         </section>
@@ -469,6 +461,7 @@
   <script defer src="js/category-arrangement.js"></script>
   <script defer src="js/weather.js"></script>
   <script defer src="js/clock.js"></script>
+  <script defer src="js/appearance-art.js"></script>
   <script defer src="js/appearance.js"></script>
   <script defer src="js/appearance-presets.js"></script>
   <script defer src="js/window-state.js"></script>

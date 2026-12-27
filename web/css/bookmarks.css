@@ -258,7 +258,7 @@ button.card {
   display: grid;
   place-items: center;
   font-weight: 700;
-  color: hsl(var(--h), 90%, 82%);
+  color: var(--text);
 }
 .ico img {
   position: absolute;
@@ -273,6 +273,7 @@ button.card {
 }
 /* Keep the letter visible while an icon is loading or being retried. */
 img[data-fallback]:not([data-loaded]) { visibility: hidden; }
+html:not([data-icon="letter"]) .ico > span:has(+ img[data-loaded]) { visibility: hidden; }
 html[data-icon="logo"] .ico {
   background: linear-gradient(145deg, rgba(255,255,255,0.2), rgba(255,255,255,0.07));
 }

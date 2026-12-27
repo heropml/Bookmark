@@ -42,6 +42,7 @@ CSS 图片路径相对于 `css/`，例如 `../themes/shuimo.svg`。
 | `js/bookmark-menu.js` | 书签右键及更多菜单、复制网址、完整详情和自定义编辑器 |
 | `js/weather.js` | 城市、天气 API、图标与刷新机制 |
 | `js/clock.js` | 时钟、日期、问候语和焦点切换后的校时 |
+| `js/appearance-art.js` | 外观分类图标和选项预览的 SVG 图形 |
 | `js/appearance.js` | 外观选项、弹框、主题切换，以及浏览器 IndexedDB 中的壁纸与显示参数 |
 | `js/appearance-presets.js` | 保存、应用和管理命名外观方案 |
 | `js/window-state.js` | 本地窗口尺寸记录 |

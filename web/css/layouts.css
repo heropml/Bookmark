@@ -42,8 +42,6 @@ html[data-layout="icons"] .card h3 { margin: 0; font-size: 12px; }
 html[data-layout="icons"] .card p,
 html[data-layout="icons"] .card .meta,
 html[data-layout="icons"] .card-peek { display: none; }
-.choice[data-value="icons"] .layout-swatch { grid-template-columns: repeat(3, 1fr); gap: 3px; }
-.choice[data-value="icons"] .layout-swatch i { border-radius: 50%; }
 
 /* Grouped board: each category has its own page size, so large groups cannot hide others. */
 html[data-layout="board"] .nav-cols { flex-direction: column; align-self: start; max-height: calc(100vh - 24px); overflow-y: auto; }

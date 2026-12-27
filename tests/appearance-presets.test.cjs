@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function fixture(stored = {}) {
+function fixture(stored = {}, dockIcon = false) {
+  const iconRequests = [];
   const storage = new Map(Object.entries(stored));
   let storageFails = false;
   let renderCount = 0;
@@ -27,10 +28,17 @@ function fixture(stored = {}) {
         for (const selector of ['form', 'input', 'ul', '.sync-status']) this.queries[selector] = new Element(selector);
         this.queries.form.queries.button = new Element('button');
       } else {
-        this.children = [...html.matchAll(/data-value="([^"]+)"/g)].map(match => {
-          const choice = new Element('button'); choice.dataset.value = match[1]; return choice;
+        this.children = [...html.matchAll(/data-value="([^"]+)" aria-pressed="(true|false)"/g)].map(match => {
+          const choice = new Element('button');
+          choice.dataset.value = match[1];
+          choice.setAttribute('aria-pressed', match[2]);
+          return choice;
         });
       }
+    }
+    insertAdjacentHTML(position, value) {
+      assert.equal(position, 'afterbegin');
+      this.innerHTML = value + this.innerHTML;
     }
     get innerHTML() { return this._html; }
     append(...children) { this.children.push(...children); }
@@ -74,6 +82,12 @@ function fixture(stored = {}) {
   }
   element('appearancePanel').append(appearanceBody);
   element('appearancePanel').queries['.appearance-body'] = appearanceBody;
+  for (const [, key] of html.matchAll(/<section [^>]*data-setting-panel="([^"]+)"/g)) {
+    const group = new Element('section');
+    group.dataset.settingPanel = key;
+    if (html.includes(`id="${key}Choices"`)) group.append(element(key + 'Choices'));
+    appearanceBody.append(group);
+  }
   const localStorage = {
     getItem: key => { if (storageFails) throw new Error('unavailable'); return storage.get(key) ?? null; },
     setItem: (key, value) => { if (storageFails) throw new Error('quota'); storage.set(key, String(value)); },
@@ -86,11 +100,18 @@ function fixture(stored = {}) {
   const context = vm.createContext({
     console, Event: class { constructor(type) { this.type = type; } },
     bookmarkStorage,
-    fetch: () => Promise.resolve(),
+    fetch: (url, options) => {
+      if (url.startsWith('/__icon?')) iconRequests.push([options.method, url]);
+      return Promise.resolve();
+    },
     setTimeout: callback => { callback(); return 1; }, clearTimeout() {},
-    window: { addEventListener() {}, dispatchEvent: event => events.push(event.type) },
+    window: {
+      BOOKMARK_PREFERENCES: { dockIcon, faviconVersions: { aurora: 'a1', snow: 's2', celadon: 'c3' } },
+      addEventListener() {}, dispatchEvent: event => events.push(event.type)
+    },
     document: {
-      documentElement: root, body, getElementById: element, createElement: tag => new Element(tag), addEventListener() {},
+      documentElement: root, body, head: { appendChild: child => elements.set(child.id, child) },
+      getElementById: element, createElement: tag => new Element(tag), addEventListener() {},
       querySelector: selector => {
         if (!summaries.has(selector)) summaries.set(selector, new Element());
         return summaries.get(selector);
@@ -103,14 +124,14 @@ function fixture(stored = {}) {
     render: () => renderCount++, skyPopulate: () => populationCount++
   });
   const run = code => vm.runInContext(code, context);
-  for (const file of ['config.js', 'library.js', 'appearance.js', 'appearance-presets.js']) run(fs.readFileSync(path.join(__dirname, '../web/js', file), 'utf8'));
+  for (const file of ['bootstrap.js', 'config.js', 'library.js', 'appearance-art.js', 'appearance.js', 'appearance-presets.js']) run(fs.readFileSync(path.join(__dirname, '../web/js', file), 'utf8'));
   run(`let trailScale = 1, skyScale = 1, skyCount = 1;
     function setTrailSize(value) { trailScale = value; }
     function setSkySize(value) { skyScale = value; }
     function setSkyCount(value) { skyCount = value; }
     initAppearance(); initLayoutDensity(); initAppearancePresets();`);
   element('focusPreset').queries.span = new Element('span');
-  const section = appearanceBody.children[0];
+  const section = appearanceBody.querySelector('[data-setting-panel="presets"]');
   const input = section.querySelector('input');
   const form = section.querySelector('form');
   const list = section.querySelector('ul');
@@ -123,7 +144,7 @@ function fixture(stored = {}) {
   };
   const save = name => { input.value = name; form.fire('submit'); };
   return {
-    run, root, storage, events, elements, section, trigger, list, input, form, status, open, save,
+    run, root, storage, events, elements, section, trigger, list, input, form, status, open, save, iconRequests,
     snapshot: () => JSON.parse(run('JSON.stringify(captureAppearanceSnapshot())')),
     setSnapshot: value => { context.nextSnapshot = value; return run('applyAppearanceSnapshot(nextSnapshot)'); },
     action: (row, index) => list.children[row].children[1].children[index].click(),
@@ -133,6 +154,42 @@ function fixture(stored = {}) {
     renderCount: () => renderCount, populationCount: () => populationCount
   };
 }
+
+test('外观预览只在首次打开对应弹框时创建，沿用当前选择并复用已生成的按钮', () => {
+  const app = fixture({ 'bm-motion': 'bounce' });
+  const motion = app.elements.get('motionChoices');
+  assert.equal(app.root.dataset.motion, 'bounce');
+  app.run('setAppearanceOpen(true)');
+  for (const [id, element] of app.elements) {
+    if (id.endsWith('Choices')) assert.equal(element.children.length, 0, id);
+  }
+  app.run('showAppearanceSection("motion", false)');
+  assert.equal(motion.children.length, 16);
+  assert.equal(app.elements.get('trailChoices').children.length, 0);
+  const selected = () => motion.children.filter(button => button.getAttribute('aria-pressed') === 'true');
+  assert.equal(selected()[0].dataset.value, 'bounce');
+  const pulse = motion.children.find(button => button.dataset.value === 'pulse');
+  app.run('showAppearanceSection("trail"); appearanceChoices.motion.apply("pulse"); showAppearanceSection("motion")');
+  assert.equal(selected().length, 1);
+  assert.equal(selected()[0], pulse);
+});
+
+test('macOS 安装版首次打开、系统深浅色切换和应用方案时同步 Dock 图标', () => {
+  assert.deepEqual(fixture().iconRequests, []);
+  const app = fixture({ 'bm-skin': 'auto' }, true);
+  app.run('showAppearanceSection("skin")');
+  const previews = app.elements.get('skinChoices').innerHTML;
+  assert.match(previews, /<img src="\/__favicon\?skin=celadon&v=c3&preview=128" loading="lazy" alt="">/);
+  assert.equal(app.run('window.devicePixelRatio = 3; themePreviewUrl("celadon")'), '/__favicon?skin=celadon&v=c3&preview=256');
+  assert.doesNotMatch(previews, /__favicon\?skin=auto/);
+  const fav = app.elements.get('fav');
+  assert.equal(fav.href, '/__favicon?skin=aurora&v=a1');
+  app.setMedia('(prefers-color-scheme: light)', true);
+  assert.equal(fav.href, '/__favicon?skin=snow&v=s2');
+  app.setSnapshot({ ...app.snapshot(), skin: 'celadon' });
+  assert.equal(fav.href, '/__favicon?skin=celadon&v=c3');
+  assert.deepEqual(app.iconRequests, ['aurora', 'snow', 'celadon'].map(skin => ['POST', '/__icon?skin=' + skin]));
+});
 
 function advancedFixture() {
   const app = fixture();
@@ -159,6 +216,42 @@ test('每个外观分类的图标都有悬停循环动画', () => {
     assert.ok(loops.some(([, name, animation]) => classes.includes(name) && css.includes('@keyframes ' + animation)),
       button.dataset.setting);
   }
+});
+
+test('外观菜单与每个选项使用独立图形，渐变和剪裁不会引用其他弹框的资源', () => {
+  const app = advancedFixture();
+  const ids = new Set();
+  const check = markup => {
+    assert.match(markup, /<svg [^>]*viewBox="0 0 \d+ \d+"[^>]*aria-hidden="true"/);
+    assert.doesNotMatch(markup, /undefined|<text\b|<image\b|url\(#paint\)/);
+    const local = [...markup.matchAll(/ id="([^"]+)"/g)].map(match => match[1]);
+    for (const id of local) {
+      assert.ok(!ids.has(id), id);
+      ids.add(id);
+    }
+    for (const [, ref] of markup.matchAll(/url\(#([^)]+)\)/g)) assert.ok(local.includes(ref), ref);
+  };
+  const categories = app.elements.get('appearanceCategories').children;
+  assert.equal(categories.length, 10);
+  for (const button of categories) {
+    const art = button.innerHTML.match(/<span class="appearance-art"[^>]*>([\s\S]*?)<\/span>/);
+    assert.ok(art, button.dataset.setting);
+    check(art[1]);
+  }
+  check(app.run('appearanceArt.choice("skin", "auto")'));
+  for (const [key, options] of Object.entries({icon: 'ICONS', layout: 'LAYOUTS', motion: 'MOTIONS', trail: 'TRAILS', sky: 'SKYS', fx: 'FX'})) {
+    const previews = app.run(`${options}.map(item => appearanceArt.choice("${key}", item.id))`);
+    for (const markup of previews) check(markup);
+    assert.equal(new Set(previews.map(s => s.replaceAll(/appearance-[\w-]+/g, 'paint'))).size, previews.length, key);
+  }
+});
+
+test('方案显示保存时的主题图标，切换页面主题不改变原方案', () => {
+  const app = fixture({ 'bm-skin': 'celadon' });
+  app.open();
+  app.save('瓷');
+  app.run('appearanceChoices.skin.apply("snow")');
+  assert.equal(app.list.children[0].children[0].querySelector('img').src, '/__favicon?skin=celadon&v=c3&preview=128');
 });
 
 test('初始化外观和密度只读取配置，不将默认值写回本地文件', () => {
@@ -219,6 +312,7 @@ test('应用方案同步控制器、密度、特效参数和专注按钮，并�
   assert.deepEqual(app.snapshot(), expected);
   assert.equal(app.elements.get('focusPreset').attributes['aria-pressed'], 'true');
   assert.equal(app.elements.get('layoutDensityReset').textContent, '70%');
+  app.run('showAppearanceSection("layout")');
   const tableChoice = app.elements.get('layoutChoices').children.find(button => button.dataset.value === 'table');
   assert.equal(tableChoice.attributes['aria-pressed'], 'true');
   assert.equal(app.storage.get('bm-card-density'), '70');
@@ -392,15 +486,8 @@ test('斜移保持当前页，悬停 300 毫秒才切换并加载外观方案，
   const app = fixture();
   const categories = app.elements.get('appearanceCategories');
   const panel = app.elements.get('appearancePanel');
-  const addSection = key => {
-    const trigger = categories.querySelector('[data-setting="' + key + '"]');
-    const group = app.run('document.createElement("section")');
-    group.dataset.settingPanel = key;
-    panel.querySelector('.appearance-body').append(group);
-    return trigger;
-  };
-  const skin = addSection('skin');
-  const wallpaper = addSection('wallpaper');
+  const skin = categories.querySelector('[data-setting="skin"]');
+  const wallpaper = categories.querySelector('[data-setting="wallpaper"]');
   const hover = target => categories.fire('pointerover', { target, pointerType: 'mouse', relatedTarget: null });
   app.run('setAppearanceOpen(true)');
   const pending = app.run(`const pending = new Map();

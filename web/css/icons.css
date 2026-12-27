@@ -1,6 +1,12 @@
 html[data-icon="letter"] .ico img:not(.custom-icon) { display: none !important; }
-html[data-icon="letter"] .ico span { font-size: 18px; }
-html:is([data-skin="paper"], [data-skin="snow"], [data-skin="sakura"], [data-skin="celadon"], [data-skin="shuimo"], [data-skin="daiqing"], [data-skin="zhusha"])[data-icon="logo"] .ico span { color: var(--text); }
+html[data-icon="letter"] .ico span { font-size: 18px; color: white; }
+/* Keep the letter legible over saturated hues and away from the glass highlights. */
+html[data-icon="letter"] .ico span { background: rgb(0 10 30 / 32%); }
+html:is([data-icon="glass"], [data-icon="mirror"]) .ico span { z-index: 3; }
+html:is([data-icon="holo"], [data-icon="halo"]) .ico span {
+  color: #07152a;
+  background: rgb(255 255 255 / 30%);
+}
 
 html[data-icon="glass"] .ico {
   border: 1px solid rgba(255,255,255,0.34);
@@ -22,7 +28,7 @@ html[data-icon="glass"] .card:hover .ico img { transform: translateY(-2px) scale
 html[data-icon="neon"] .ico {
   border-radius: 50%;
   border: 1px solid hsl(var(--h), 90%, 72%);
-  background: radial-gradient(circle, hsla(var(--h),90%,58%,0.18), rgba(3,7,18,0.92) 68%);
+  background: radial-gradient(circle, hsla(var(--h),90%,58%,0.18), rgba(3,7,18,0.92) 68%), #091226;
   box-shadow: 0 0 5px hsla(var(--h),90%,72%,0.9), 0 0 18px hsla(var(--h),90%,58%,0.55), inset 0 0 10px hsla(var(--h),90%,70%,0.25);
 }
 html[data-icon="neon"] .ico img { width: 22px; height: 22px; filter: saturate(1.2) drop-shadow(0 0 5px hsla(var(--h),90%,72%,0.75)); }
@@ -39,6 +45,7 @@ html[data-icon="gem"] .ico {
 }
 html[data-icon="gem"] .ico img { transform: rotate(-45deg) scale(1.2); filter: drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
 html[data-icon="gem"] .ico span {
+  background: radial-gradient(#00102880, transparent 75%);
   transform: rotate(-45deg);
   font-size: 15px;
   color: #fff;
@@ -65,7 +72,7 @@ html[data-icon="holo"] .ico img { z-index: 1; filter: saturate(1.15) drop-shadow
 
 html[data-icon="mono"] .ico {
   border: 1px solid hsla(var(--h),30%,78%,0.55);
-  background: rgba(8,12,22,0.42);
+  background: rgba(8,12,22,0.72);
   box-shadow: inset 0 0 0 3px rgba(255,255,255,0.035);
 }
 html[data-icon="mono"] .ico img { filter: grayscale(1) contrast(1.2) brightness(1.35); opacity: 0.86; }
@@ -133,7 +140,6 @@ html[data-icon="ink"] .ico {
   box-shadow: inset 0 0 10px rgba(0,0,0,0.36);
 }
 html[data-icon="ink"] .ico img { filter: saturate(0.7) contrast(1.18) brightness(1.06); }
-html[data-icon="ink"] .ico span { color: #f8fafc; text-shadow: 0 1px 0 rgba(0,0,0,0.35); }
 
 html[data-icon="grain"] .ico {
   border-radius: 10px;
@@ -166,7 +172,8 @@ html[data-icon="mirror"] .ico::after {
   filter: blur(0.7px);
   pointer-events: none;
 }
-html[data-icon="mirror"] .ico img { width: 21px; height: 21px; transform: scaleX(-1); }
+/* Reflect light on the frame without reversing lettering in the site logo. */
+html[data-icon="mirror"] .ico img { width: 21px; height: 21px; }
 
 html[data-icon="circuit"] .ico {
   border-radius: 12px;

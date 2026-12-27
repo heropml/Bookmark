@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(os.environ.get("BOOKMARK_ROOT", Path(__file__).resolve().parent.parent))
@@ -15,6 +17,7 @@ LNK = ROOT / ("\u4e66\u7b7e" + ".lnk")
 LAUNCH = WINDOWS_DIR / "start.bat"
 HIDDEN_LAUNCH = WINDOWS_DIR / "start.vbs"
 MANAGE = ROOT / "scripts" / "manage.py"
+DOCK_LOCK = threading.Lock()
 SKINS = (
     "aurora", "cyber", "ember", "paper", "nebula", "prism", "obsidian", "abyss",
     "snow", "sakura", "celadon", "shuimo", "daiqing", "zhusha", "yemo",
@@ -26,6 +29,44 @@ def icon_path(skin: str = "aurora") -> Path:
         skin = "aurora"
     path = ICON_DIR / ("icon-%s.ico" % skin)
     return path if path.is_file() else ICON_DIR / "bookmark.ico"
+
+
+def icon_preview(icon: Path, size: int) -> bytes | None:
+    """Read just the embedded PNG. Older ICOs without this frame use the full icon."""
+    with icon.open("rb") as stream:
+        header = stream.read(6)
+        if len(header) != 6 or header[:4] != b"\0\0\1\0":
+            return None
+        count = int.from_bytes(header[4:], "little")
+        if not 1 <= count <= 32:
+            return None
+        entries = stream.read(16 * count)
+        if len(entries) != 16 * count:
+            return None
+        for w, h, length, offset in struct.iter_unpack("<BB6xII", entries):
+            if (w or 256) == (h or 256) == size and 24 <= length <= 1024 * 1024:
+                stream.seek(offset)
+                data = stream.read(length)
+                if (len(data) == length and data.startswith(b"\x89PNG\r\n\x1a\n")
+                        and struct.unpack_from(">II", data, 16) == (size, size)):
+                    return data
+    return None
+
+
+def set_dock_icon(skin: str) -> None:
+    """Publish the resolved skin for the packaged app's Dock tile, even while unpinned."""
+    import settings
+
+    if skin not in SKINS:
+        raise ValueError("Unknown skin")
+    path = settings.DATA_DIR / ".dock-skin"
+    data = skin.encode("ascii")
+    with DOCK_LOCK:
+        if path.is_file() and path.read_bytes() == data:
+            return
+        settings.write_atomic(path, data)
+        subprocess.run(["/usr/bin/notifyutil", "-p", "local.bookmark.homepage.dock-skin"],
+                       timeout=3, check=True)
 
 
 def shortcut_files() -> list[Path]:

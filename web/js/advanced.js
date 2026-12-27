@@ -68,12 +68,7 @@ function initAdvanced() {
   trigger.dataset.setting = "advanced";
   trigger.setAttribute("aria-controls", "appearancePanel");
   trigger.setAttribute("aria-expanded", "false");
-  trigger.innerHTML = `<span class="appearance-art" aria-hidden="true"><svg viewBox="0 0 52 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-      <path d="M10 13h32M10 24h32M10 35h32" opacity=".55"/><g fill="var(--bg)">
-        <circle class="art-animated art-slider" cx="21" cy="13" r="4"/>
-        <circle class="art-animated art-slider" cx="35" cy="24" r="4"/>
-        <circle class="art-animated art-slider" cx="16" cy="35" r="4"/>
-      </g></svg></span>
+  trigger.innerHTML = `${appearanceArt.category("advanced")}
       <span class="appearance-category-copy"><b>${section.dataset.title}</b><small>配色、卡片、字体与节能</small></span>
       <span class="appearance-category-arrow" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="m4.5 3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
   appearanceCategories.append(trigger);
@@ -127,7 +122,8 @@ function initAdvanced() {
     if (skin !== root.dataset.skin) {
       root.dataset.skin = skin;
       const fav = document.getElementById("fav");
-      if (fav) fav.href = "/__favicon?skin=" + encodeURIComponent(skin);
+      if (fav) fav.href = themeFaviconUrl(skin);
+      syncShortcutIcon(skin);
       window.dispatchEvent(new Event("bm-fx"));
     }
   };

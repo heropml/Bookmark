@@ -31,7 +31,7 @@
   .appearance-categories { gap: 7px; }
   .appearance-category { min-height: 60px; gap: 10px; padding: 7px 10px 7px 8px; }
   .appearance-art { flex-basis: 48px; width: 48px; height: 44px; }
-  .appearance-art svg { width: 48px; height: 44px; }
+  .appearance-art svg { width: 44px; height: 44px; }
   .appearance-category b { line-height: 20px; }
   .appearance-category small { margin-top: 3px; line-height: 16px; }
   .appearance-category-arrow { flex-basis: 20px; width: 20px; height: 20px; }
@@ -41,15 +41,13 @@
   .appearance-detail .choice-grid, .appearance-detail #trailChoices { gap: 11px; }
   .appearance-detail .choice { min-height: 90px; padding: 10px; }
   .appearance-detail .choice b { margin-top: 8px; line-height: 20px; }
-  .appearance-detail .skin-swatch, .appearance-detail .sky-swatch { height: 36px; }
-  .appearance-detail .icon-swatch, .appearance-detail .trail-swatch { width: 36px; height: 36px; }
-  .appearance-detail .trail-swatch i { width: 27px; height: 27px; }
-  .appearance-detail .layout-swatch { width: 54px; height: 36px; }
-  .appearance-detail .layout-art { width: 60px; height: 40px; }
+  .appearance-detail :is(.icon-swatch, .trail-swatch) { width: 44px; height: 44px; }
+  .appearance-detail .layout-art { width: 72px; height: 44px; }
+  .appearance-detail .skin-swatch, .appearance-detail .sky-swatch { height: 44px; }
   .layout-density { margin-top: 14px; padding-top: 12px; }
   .layout-density-controls button { min-width: 32px; height: 29px; padding-inline: 8px; }
   .layout-density-controls .layout-density-value { min-width: 50px; }
-  .appearance-detail .motion-swatch { width: 58px; height: 50px; }
+  .appearance-detail .motion-swatch { width: 52px; height: 52px; }
   .appearance-detail #motionChoices .choice { min-height: 100px; }
   .appearance-detail .trail-size-row { margin-top: 16px; gap: 9px; }
   .appearance-detail .trail-size { height: 32px; }
@@ -62,11 +60,18 @@
   .appearance-panel .library-button { padding: 6px 11px; }
   .appearance-detail .appearance-note { padding: 10px 18px; line-height: 18px; }
 }
+@media (width > 1000px) and (height <= 824px) {
+  .appearance-categories { gap: 5px; }
+  .appearance-category { min-height: 54px; padding-block: 4px; }
+}
 @media (max-width: 1000px) {
   .appearance-detail { right: 16px; width: min(660px, calc(100vw - 32px)); }
   body.appearance-section-open .appearance-menu { visibility: hidden; pointer-events: none; }
 }
 @media (max-width: 600px) {
+  .appearance-menu .appearance-head small { overflow: hidden; text-overflow: ellipsis; }
+  .appearance-detail .choice { padding-inline: 6px; }
+  .appearance-detail .choice-grid, .appearance-detail #trailChoices { gap: 8px; }
   .layout-density-controls button { min-width: 32px; padding-inline: 6px; }
   .layout-density-controls .layout-density-value { min-width: 50px; }
   .appearance-detail .choice-grid,

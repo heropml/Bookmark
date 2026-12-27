@@ -7,20 +7,27 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from build_installer import app_version  # noqa: E402
+from shortcut import SKINS  # noqa: E402
 
 
 def main():
     app = ROOT / "dist/Bookmark.app"
     resources = app / "Contents/Resources/bookmark"
+    plugin = app / "Contents/PlugIns/Bookmark.docktileplugin/Contents"
+    assert (plugin / "MacOS/BookmarkDockTile").is_file()
+    for skin in SKINS:
+        icon = resources.parent / "AppIcon.icns" if skin == "aurora" else plugin / f"Resources/{skin}.icns"
+        assert icon.is_file() and icon.stat().st_size, f"Missing Retina icon for {skin}"
     assert b"BEGIN CERTIFICATE" in (resources.parent / "certs/cacert.pem").read_bytes()
     for name in ("web/data.js", "data/bookmarks.html", "data/preferences.json", "data/.preferences-backups"):
         assert not (resources / name).exists(), f"Private content in bundle: {name}"
-    for name in ("web/js/preferences.js", "web/js/preferences-ui.js"):
+    for name in ("web/js/preferences.js", "web/js/preferences-ui.js", "web/js/appearance-art.js",
+                 "web/js/appearance.js", "web/js/appearance-presets.js"):
         assert (resources / name).is_file(), f"Missing resource: {name}"
     version = "v" + app_version(ROOT)
     with tempfile.TemporaryDirectory(prefix="bookmark-macos-smoke-") as folder:
@@ -61,6 +68,17 @@ def main():
                     page = response.read()
                     assert version.encode() in page
                     assert b'"bm-skin": "celadon"' in page
+                    assert b'"dockIcon": true' in page
+                    assert b'"faviconVersions": {' in page
+                    assert b'"celadon": "' in page
+                origin = f"http://127.0.0.1:{port}"
+                with urlopen(origin + "/__favicon?skin=celadon&preview=128", timeout=5) as response:
+                    assert response.headers.get_content_type() == "image/png"
+                    assert response.read(24)[16:] == (128).to_bytes(4, "big") * 2
+                change = Request(origin + "/__icon?skin=celadon", method="POST", headers={"Origin": origin})
+                with urlopen(change, timeout=5) as response:
+                    assert response.status == 204
+                assert (support / "data/.dock-skin").read_text() == "celadon"
                 for name, data in private.items():
                     assert (support / name).read_bytes() == data, name
             finally:

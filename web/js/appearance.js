@@ -1,95 +1,3 @@
-const MOTION_ART = {
-  float: `<defs><linearGradient id="motionFloat" x2="1" y2="1"><stop stop-color="#7dd3fc"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs>
-    <ellipse cx="32" cy="47" rx="18" ry="4" fill="#818cf8" opacity=".16"/>
-    <path d="M8 32V20m-4 4 4-4 4 4M56 32V20m-4 4 4-4 4 4" stroke="#38bdf8" stroke-width="2" opacity=".65"/>
-    <g class="motion-anim motion-lift"><path d="m32 9 17 10v17L32 46 15 36V19Z" fill="url(#motionFloat)"/>
-    <path d="m15 19 17 10 17-10M32 29v17" stroke="#e0f2fe" stroke-width="1.5" opacity=".75"/>
-    <path d="m24 16 8-4 8 4-8 5Z" fill="#fff" opacity=".45"/></g>`,
-  pulse: `<defs><radialGradient id="motionPulse" cx=".35" cy=".3"><stop stop-color="#ffe4f0"/><stop offset=".55" stop-color="#fb7185"/><stop offset="1" stop-color="#a855f7"/></radialGradient></defs>
-    <g class="motion-anim motion-breathe"><circle cx="32" cy="28" r="23" fill="#f472b6" opacity=".1"/>
-    <circle cx="32" cy="28" r="20" stroke="#f472b6" stroke-width="1.5" stroke-dasharray="3 5" opacity=".6"/>
-    <circle cx="32" cy="28" r="15" fill="url(#motionPulse)"/>
-    <path d="M23 23c1-4 4-6 8-6" stroke="#fff" stroke-width="2.5" opacity=".7"/>
-    <path d="M20 29h6l3-5 5 10 3-5h7" stroke="#fff" stroke-width="1.8" opacity=".9"/></g>`,
-  sweep: `<defs><linearGradient id="motionSweep" x2="1" y2="1"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient><clipPath id="motionSweepClip"><rect x="12" y="12" width="40" height="34" rx="8"/></clipPath></defs>
-    <rect x="8" y="16" width="40" height="34" rx="8" fill="#818cf8" opacity=".13"/>
-    <rect x="12" y="12" width="40" height="34" rx="8" fill="url(#motionSweep)"/>
-    <path d="M19 36h14M19 40h8" stroke="#e0f2fe" stroke-width="2" opacity=".65"/>
-    <g clip-path="url(#motionSweepClip)"><path class="motion-anim motion-shine" d="m29 9 10 0-13 40H16Z" fill="#fff" opacity=".65"/></g>
-    <path d="m51 3 2.3 6.7L60 12l-6.7 2.3L51 21l-2.3-6.7L42 12l6.7-2.3Z" fill="#fcd34d"/>`,
-  sway: `<defs><linearGradient id="motionSway" x2="1" y2="1"><stop stop-color="#fde68a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>
-    <path d="M7 24c-2 8 1 16 8 21m-1-7 1 7-7-1M57 24c2 8-1 16-8 21m1-7-1 7 7-1" stroke="#f59e0b" stroke-width="1.8" opacity=".55"/>
-    <g class="motion-anim motion-swing"><circle cx="32" cy="9" r="3" fill="#fbbf24"/>
-    <path d="M18 29c0-9 5-15 14-15s14 6 14 15v5l4 6H14l4-6Z" fill="url(#motionSway)"/>
-    <path d="M24 28c0-5 2-8 6-9" stroke="#fff7d6" stroke-width="2.5"/>
-    <path d="M27 44a5 5 0 0 0 10 0" fill="#d97706"/>
-    <path d="M15 40h34" stroke="#b45309" stroke-width="1.5" opacity=".5"/></g>`,
-  bounce: `<defs><radialGradient id="motionBounce" cx=".3" cy=".25"><stop stop-color="#dbeafe"/><stop offset=".5" stop-color="#818cf8"/><stop offset="1" stop-color="#7c3aed"/></radialGradient></defs>
-    <ellipse cx="33" cy="47" rx="18" ry="4" fill="#8b5cf6" opacity=".16"/>
-    <path d="M12 41c0-19 6-28 14-29" stroke="#a78bfa" stroke-width="1.8" stroke-dasharray="3 4" fill="none"/>
-    <path d="m21 9 6 2-3 6M46 20v7m5-3v8" stroke="#a78bfa" stroke-width="2"/>
-    <g class="motion-anim motion-ball"><circle cx="34" cy="31" r="14" fill="url(#motionBounce)"/>
-    <path d="M25 28c1-4 3-6 7-6" stroke="#eef2ff" stroke-width="2.5" opacity=".8"/></g>`,
-  spin: `<defs><linearGradient id="motionSpin" x2="1" y2="1"><stop stop-color="#5eead4"/><stop offset="1" stop-color="#3b82f6"/></linearGradient></defs>
-    <circle cx="32" cy="28" r="23" fill="#38bdf8" opacity=".07"/>
-    <g class="motion-anim motion-turn"><path d="M12 23a21 21 0 0 1 37-9M52 33a21 21 0 0 1-37 9" stroke="url(#motionSpin)" stroke-width="3.5" fill="none"/>
-    <path d="m42 13 9 3-1-10M22 43l-9-3 1 10" stroke="#2dd4bf" stroke-width="3" fill="none"/>
-    <path d="m32 15 11 13-11 13-11-13Z" fill="url(#motionSpin)"/>
-    <path d="m32 15 0 26 11-13Z" fill="#2563eb" opacity=".4"/></g>`,
-  ripple: `<defs><linearGradient id="motionRipple" x2="1" y2="1"><stop stop-color="#a5f3fc"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient></defs>
-    <ellipse class="motion-anim motion-wave" cx="32" cy="41" rx="25" ry="10" fill="#38bdf8" fill-opacity=".08" stroke="#38bdf8" stroke-opacity=".55" stroke-width="1.5"/>
-    <ellipse class="motion-anim motion-wave motion-wave-late" cx="32" cy="41" rx="16" ry="6" fill="none" stroke="#0ea5e9" stroke-opacity=".7" stroke-width="1.5"/>
-    <path d="M32 5c-4 6-12 13-12 20a12 12 0 0 0 24 0C44 18 36 11 32 5Z" fill="url(#motionRipple)"/>
-    <path d="M25 25c0 4 2 6 5 7" stroke="#ecfeff" stroke-width="2.5" stroke-linecap="round"/>`,
-  flip: `<defs><linearGradient id="motionFlip" x2="1"><stop stop-color="#22d3ee"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs>
-    <path d="M8 28c3-11 11-18 22-19m26 19c-3 11-11 18-22 19" stroke="#818cf8" stroke-width="2" stroke-dasharray="3 4" opacity=".65"/>
-    <g class="motion-anim motion-flip"><rect x="18" y="10" width="28" height="36" rx="8" fill="url(#motionFlip)"/><path d="m26 28 5 5 9-11" stroke="#eff6ff" stroke-width="3"/></g>`,
-  shake: `<defs><linearGradient id="motionShake" x2="1" y2="1"><stop stop-color="#fde68a"/><stop offset="1" stop-color="#f97316"/></linearGradient></defs>
-    <path d="M9 17 5 13m50 4 4-4M7 31H2m60 0h-5" stroke="#fb923c" stroke-width="2" opacity=".65"/>
-    <g class="motion-anim motion-jitter"><path d="M18 35c2-4 4-8 4-14a10 10 0 0 1 20 0c0 6 2 10 4 14Z" fill="url(#motionShake)"/><path d="M27 40h10a5 5 0 0 1-10 0Z" fill="#ea580c"/><circle cx="32" cy="12" r="2" fill="#fff7ed"/></g>`,
-  zoom: `<defs><radialGradient id="motionZoom"><stop stop-color="#f0abfc"/><stop offset="1" stop-color="#7c3aed"/></radialGradient></defs>
-    <circle cx="29" cy="25" r="19" fill="#a855f7" opacity=".1"/><g class="motion-anim motion-focus"><circle cx="29" cy="25" r="14" fill="url(#motionZoom)"/><circle cx="29" cy="25" r="7" fill="none" stroke="#faf5ff" stroke-width="2"/><path d="m39 35 12 12" stroke="#c4b5fd" stroke-width="5"/></g>`,
-  slide: `<defs><linearGradient id="motionSlide" x2="1"><stop stop-color="#34d399"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient></defs>
-    <path d="M4 18h15M1 28h12M6 38h13" stroke="#2dd4bf" stroke-width="2" opacity=".55"/><g class="motion-anim motion-glide"><path d="m18 28 22-17 15 17-15 17Z" fill="url(#motionSlide)"/><path d="M18 28h25M35 19l8 9-8 9" stroke="#ecfeff" stroke-width="2.5"/></g>`,
-  twist: `<defs><linearGradient id="motionTwist" x2="1" y2="1"><stop stop-color="#fb7185"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
-    <circle cx="32" cy="28" r="22" stroke="#c084fc" stroke-width="1.5" stroke-dasharray="2 5" opacity=".55"/><g class="motion-anim motion-twist"><path d="M32 27C17 28 13 17 18 11c8 0 15 5 15 16 0-14 12-17 18-12 1 8-6 14-18 13 13 2 15 14 9 19-8-1-13-7-10-18-5 12-17 11-21 5 2-7 8-11 21-7Z" fill="url(#motionTwist)"/><circle cx="32" cy="28" r="4" fill="#fff"/></g>`,
-  blink: `<defs><linearGradient id="motionBlink" x2="1" y2="1"><stop stop-color="#fef08a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>
-    <g class="motion-anim motion-flash"><path d="m32 4 4 16 16-4-11 12 12 10-17-2-3 16-4-16-17 3 12-11-13-10 18 2Z" fill="url(#motionBlink)"/><circle cx="32" cy="28" r="6" fill="#fff9c4"/></g>`,
-  drift: `<defs><linearGradient id="motionDrift" x2="1" y2="1"><stop stop-color="#bfdbfe"/><stop offset="1" stop-color="#60a5fa"/></linearGradient></defs>
-    <path d="M5 41c12 4 25 4 37 0m-30 7c9 2 18 1 25-1" stroke="#7dd3fc" stroke-width="2" opacity=".45"/><g class="motion-anim motion-drift"><path d="M18 36a10 10 0 0 1 5-19 13 13 0 0 1 25 4 8 8 0 1 1 0 16H20Z" fill="url(#motionDrift)"/><path d="M25 21c4-4 10-4 14-1" stroke="#eff6ff" stroke-width="2" opacity=".75"/></g>`,
-  heartbeat: `<defs><linearGradient id="motionHeart" x2="1" y2="1"><stop stop-color="#fb7185"/><stop offset="1" stop-color="#e11d48"/></linearGradient></defs>
-    <path d="M5 31h13l4-8 6 16 6-13 4 5h21" stroke="#fda4af" stroke-width="2" opacity=".55"/><g class="motion-anim motion-heart"><path d="M32 47 13 29C3 18 18 5 28 15l4 5 4-5c10-10 25 3 15 14Z" fill="url(#motionHeart)"/><path d="M20 18c-3 1-5 4-4 7" stroke="#ffe4e6" stroke-width="2.5" opacity=".8"/></g>`,
-  still: `<defs><linearGradient id="motionStill" x2="1" y2="1"><stop stop-color="#94a3b8"/><stop offset="1" stop-color="#475569"/></linearGradient></defs>
-    <rect x="9" y="6" width="46" height="44" rx="13" fill="#94a3b8" opacity=".13"/>
-    <rect x="14" y="10" width="36" height="36" rx="10" fill="url(#motionStill)"/>
-    <rect x="24" y="20" width="5" height="16" rx="1.5" fill="#f1f5f9"/>
-    <rect x="35" y="20" width="5" height="16" rx="1.5" fill="#f1f5f9"/>
-    <path d="M24 51h16" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>`
-};
-const EXTRA_LAYOUT_ART = {
-  waterfall: '<rect x="4" y="4" width="28" height="24" rx="3"/><rect x="40" y="4" width="28" height="15" rx="3"/><rect x="4" y="34" width="28" height="10" rx="3"/><rect x="40" y="25" width="28" height="19" rx="3"/>',
-  shelves: '<path d="M4 22h64M4 44h64"/><rect x="5" y="4" width="17" height="13" rx="2"/><rect x="28" y="4" width="17" height="13" rx="2"/><rect x="51" y="4" width="17" height="13" rx="2"/><rect x="5" y="27" width="17" height="12" rx="2"/><rect x="28" y="27" width="17" height="12" rx="2"/><path d="m56 28 8 6-8 6"/>',
-  index: '<path d="M22 4v40M3 16h66M3 32h66"/><path d="M5 8h10m14 0h13m7 0h15M5 24h10m14 0h13m7 0h15M5 40h10m14 0h13m7 0h15" stroke-width="3"/>',
-  table: '<rect x="3" y="4" width="66" height="40" rx="3"/><path d="M3 14h66M3 24h66M3 34h66M30 4v40M50 4v40"/>',
-  tiles: '<rect x="4" y="4" width="18" height="17" rx="3"/><rect x="27" y="4" width="18" height="17" rx="3"/><rect x="50" y="4" width="18" height="17" rx="3"/><rect x="4" y="27" width="18" height="17" rx="3"/><rect x="27" y="27" width="18" height="17" rx="3"/><rect x="50" y="27" width="18" height="17" rx="3"/>',
-  split: '<rect x="3" y="4" width="22" height="40" rx="3"/><rect x="32" y="4" width="37" height="40" rx="3"/><path d="M8 13h12M8 24h12M8 35h12M38 13h24M38 24h24M38 35h24"/>',
-  text: '<path d="M5 6h22M43 6h22" stroke-width="3"/><path d="M5 16h22M5 25h18M5 34h22M5 43h15M43 16h22M43 25h18M43 34h22M43 43h15"/>'
-};
-function choicePreview(key, id) {
-  if (key === "layout" && EXTRA_LAYOUT_ART[id]) return '<span class="layout-art" aria-hidden="true"><svg viewBox="0 0 72 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + EXTRA_LAYOUT_ART[id] + '</svg></span>';
-  if (key === "skin") return '<span class="skin-swatch"></span>';
-  if (key === "icon") return '<span class="icon-swatch"><i>A</i></span>';
-  if (key === "layout" && id === "board") return '<span class="layout-art" aria-hidden="true"><svg viewBox="0 0 72 48" fill="none"><g stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="20" height="42" rx="4"/><rect x="26" y="3" width="20" height="42" rx="4"/><rect x="50" y="3" width="20" height="42" rx="4"/></g><path d="M7 10h10m14 0h10m14 0h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><g fill="currentColor" opacity=".3"><rect x="6" y="16" width="12" height="10" rx="2"/><rect x="6" y="29" width="12" height="10" rx="2"/><rect x="30" y="16" width="12" height="10" rx="2"/><rect x="54" y="16" width="12" height="10" rx="2"/><rect x="54" y="29" width="12" height="10" rx="2"/></g></svg></span>';
-  if (key === "layout" && id === "tree") return '<span class="layout-art" aria-hidden="true"><svg viewBox="0 0 72 48" fill="none"><path d="M9 13v23h12M9 23h12" stroke="currentColor" stroke-width="1.5"/><g fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="1.4"><path d="M3 5h7l3 3h10v9H3Z"/><path d="M21 21h5l2 2h9v8H21ZM21 34h5l2 2h9v8H21Z"/><rect x="45" y="4" width="25" height="40" rx="4"/></g><path d="M51 12h13m-13 8h13m-13 8h13m-13 8h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>';
-  if (key === "layout" && id === "tabs") return '<span class="layout-art" aria-hidden="true"><svg viewBox="0 0 72 48" fill="none"><path d="M4 8h16m7 0h16m7 0h16" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><rect x="3" y="18" width="66" height="27" rx="4" stroke="currentColor" stroke-width="1.5"/><path d="M12 27h18m12 0h18M12 36h18m12 0h18" stroke="currentColor" stroke-width="4" opacity=".3"/></svg></span>';
-  if (key === "layout" && id === "start") return '<span class="layout-art" aria-hidden="true"><svg viewBox="0 0 72 48" fill="none"><path d="M26 7h20" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><rect x="12" y="17" width="48" height="8" rx="4" stroke="currentColor" stroke-width="1.5"/><g fill="currentColor" opacity=".4"><circle cx="16" cy="37" r="5"/><circle cx="36" cy="37" r="5"/><circle cx="56" cy="37" r="5"/></g></svg></span>';
-  if (key === "layout" && id === "accordion") return '<span class="layout-art" aria-hidden="true"><svg viewBox="0 0 72 48" fill="none"><g stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="66" height="26" rx="4"/><rect x="3" y="34" width="66" height="11" rx="4"/><path d="m9 9 3 3 3-3m-5 28 3 3-3 3M22 10h36M22 40h36"/></g><path d="M12 21h12m6 0h12m6 0h12" stroke="currentColor" stroke-width="6" opacity=".3"/></svg></span>';
-  if (key === "layout") return '<span class="layout-swatch"><i></i><i></i><i></i><i></i><i></i><i></i></span>';
-  if (key === "motion") return '<span class="motion-swatch" aria-hidden="true"><svg viewBox="0 0 64 56" fill="none" stroke-linecap="round" stroke-linejoin="round">' + MOTION_ART[id] + '</svg></span>';
-  if (key === "trail") return '<span class="trail-swatch"><i></i></span>';
-  if (key === "sky") return '<span class="sky-swatch"></span>';
-  return '<span class="fx-dot"></span>';
-}
 const appearanceChoices = {};
 let appearanceDensity = null;
 let shortcutIconTimer = 0;
@@ -101,8 +9,7 @@ function sendShortcutIcon() {
   // keepalive lets the request finish when it is sent while the page closes.
   if (skin !== null) fetch("/__icon?skin=" + encodeURIComponent(skin), { method: "POST", keepalive: true }).catch(() => {});
 }
-// Previewing skins clicks through several in a row; Windows rewrites the shortcut once they settle,
-// or right away when the page is closed or reloaded first.
+// Update the launcher once previews settle, or flush the final choice on pagehide.
 function syncShortcutIcon(skin) {
   clearTimeout(shortcutIconTimer);
   shortcutIconPending = skin;
@@ -119,10 +26,14 @@ function setupChoice(list, key, containerId, resolve) {
     ? stored
     : initialBase || root.dataset[key] || list[0].id;
   const container = document.getElementById(containerId);
-  container.innerHTML = list.map((item) => `
-    <button type="button" class="choice" data-value="${item.id}" aria-pressed="false">
-      ${choicePreview(key, item.id)}<b>${item.name}</b>
-    </button>`).join("");
+  // Apply preferences immediately, but build each preview grid only on its first visit.
+  const ensureRendered = () => {
+    if (container.children.length) return;
+    container.innerHTML = list.map((item) => `
+      <button type="button" class="choice" data-value="${item.id}" aria-pressed="${item.id === selectedId}">
+        ${appearanceArt.choice(key, item.id)}<b>${item.name}</b>
+      </button>`).join("");
+  };
   const apply = (id, syncShortcut = false, persist = true) => {
     const item = list.find((x) => x.id === id) || list[0];
     // Bootstrap has already painted the day/night override. Keep the manual choice underneath it.
@@ -138,15 +49,16 @@ function setupChoice(list, key, containerId, resolve) {
     if (summary) summary.textContent = item.name;
     if (key === "skin") {
       const fav = document.getElementById("fav");
-      if (fav) fav.href = "/__favicon?skin=" + encodeURIComponent(root.dataset.skin);
+      if (fav) fav.href = themeFaviconUrl(root.dataset.skin);
       document.getElementById("appearanceBtn").title = "外观 · " + item.name;
       if (syncShortcut) syncShortcutIcon(root.dataset.skin);
     }
     if (key === "fx" || key === "sky") window.dispatchEvent(new Event("bm-fx"));
   };
-  // Render a usable choice without overwriting an invalid legacy value before migration.
-  apply(list.some((x) => x.id === cur) ? cur : list[0].id, false, false);
+  // Apply a usable choice without overwriting an invalid legacy value before migration.
+  apply(list.some((x) => x.id === cur) ? cur : list[0].id, !!window.BOOKMARK_PREFERENCES?.dockIcon, false);
   appearanceChoices[key] = {
+    ensureRendered,
     value: () => selectedId,
     followsSystem: () => followsSystem,
     apply: (id, persist = true, system = false) => {
@@ -201,6 +113,7 @@ function showAppearanceSection(key, focusTarget = true) {
   const previous = appearanceSection;
   const section = key ? appearancePanel.querySelector('[data-setting-panel="' + key + '"]') : null;
   appearanceSection = section ? key : null;
+  if (section) appearanceChoices[key]?.ensureRendered();
   document.getElementById("advancedReset").hidden = appearanceSection !== "advanced";
   document.getElementById("advancedStatus").hidden = appearanceSection !== "advanced";
   if (appearanceSection === "presets" && previous !== "presets") loadAppearancePresets?.();
@@ -234,6 +147,9 @@ function setAppearanceOpen(open, restoreFocus = true) {
 }
 
 function initAppearance() {
+  for (const category of appearanceCategories.querySelectorAll("[data-setting]")) {
+    category.insertAdjacentHTML("afterbegin", appearanceArt.category(category.dataset.setting));
+  }
   setupChoice(SKINS, "skin", "skinChoices", (id) => (id === "auto" ? autoSkin() : id));
   setupChoice(ICONS, "icon", "iconChoices");
   setupChoice(LAYOUTS, "layout", "layoutChoices");
@@ -248,7 +164,7 @@ function initAppearance() {
       const resolved = autoSkin();
       document.documentElement.dataset.skin = resolved;
       const fav = document.getElementById("fav");
-      if (fav) fav.href = "/__favicon?skin=" + encodeURIComponent(resolved);
+      if (fav) fav.href = themeFaviconUrl(resolved);
       syncShortcutIcon(resolved);
     }
   });

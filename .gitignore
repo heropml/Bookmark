@@ -4,6 +4,7 @@ __pycache__/
 !runtime/python/Lib/site-packages/PIL/*.pyd
 *.lnk
 data/.window-state.json
+data/.dock-skin
 data/preferences.json
 data/.preferences-backups/
 data/.update-backups/

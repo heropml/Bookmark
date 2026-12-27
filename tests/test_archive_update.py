@@ -200,6 +200,19 @@ class ArchiveTests(TestCase):
                 self.install()
         self.assert_original()
 
+    def test_windows_update_skips_mac_dock_files_but_keeps_shared_icons(self):
+        dock = "launchers/macos/DockIcons/snow.icns"
+        shared = "assets/icons/icon-snow.ico"
+        for path in (dock, shared):
+            self.new[path] = b"theme"
+            self.manifest["tree"].append({"path": path, "type": "blob", "mode": "100644",
+                                          "sha": updater.blob_hash(self.new[path]), "size": len(self.new[path])})
+        with patch.object(updater.sys, "platform", "win32"), patch.object(updater, "read_url", side_effect=self.remote):
+            self.assertTrue(self.install()["updated"])
+        self.assertFalse(any(url.endswith(dock) for _, url in self.calls))
+        self.assertFalse((self.root / dock).exists())
+        self.assertEqual((self.root / shared).read_bytes(), self.new[shared])
+
     def test_other_platforms_do_not_replace_bundled_windows_runtime(self):
         for entry in self.manifest["tree"]:
             if entry["path"].startswith("runtime/"):
