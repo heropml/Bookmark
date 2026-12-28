@@ -62,6 +62,7 @@ class BookmarkServer(ThreadingHTTPServer):
         # (skin, shortcut files' state) after this service last set the icon; a repeat costs nothing,
         # but a shortcut recreated by an installer or launcher is rewritten again.
         self.icon_applied = None
+        self.icon_lock = threading.Lock()
 
     def update_status(self, refresh: bool = False) -> dict[str, object]:
         """Reuse this service's recent update check; retry a failed one sooner."""
@@ -548,9 +549,11 @@ class Handler(SimpleHTTPRequestHandler):
                     # Rewriting the shortcut starts cscript; the same icon again changes nothing.
                     from shortcut import set_icon, shortcut_state
 
-                    if self.server.icon_applied != (skin, shortcut_state()):
-                        set_icon(skin)
-                        self.server.icon_applied = (skin, shortcut_state())
+                    # A second selection can arrive while cscript is still saving the first.
+                    with self.server.icon_lock:
+                        if self.server.icon_applied != (skin, shortcut_state()):
+                            set_icon(skin)
+                            self.server.icon_applied = (skin, shortcut_state())
                 self.send_response(204)
                 self.end_headers()
             except (Exception, SystemExit):

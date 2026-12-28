@@ -1,14 +1,69 @@
 """Check generated files without requiring an image library in the test environment."""
+import os
 import struct
 import sys
+import tempfile
 from pathlib import Path
-from unittest import TestCase
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import preferences  # noqa: E402
 import shortcut  # noqa: E402
+
+
+class TaskbarIconTests(TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.link = root / "书签.lnk"
+        self.folder = root / "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"
+        self.folder.mkdir(parents=True)
+        self.pin = self.folder / self.link.name
+        # Keep the real process environment (including empty Git config values) intact.
+        self.enterContext(patch.object(shortcut.os, "environ", {**os.environ, "APPDATA": str(root)}))
+        self.enterContext(patch.object(shortcut, "shortcut_files", return_value=[self.link]))
+
+    def test_pinning_replacing_and_unpinning_invalidate_the_cached_icon(self):
+        initial = shortcut.shortcut_state()
+        self.pin.write_bytes(b"pin")
+        pinned = shortcut.shortcut_state()
+        self.assertNotEqual(initial, pinned)
+        self.pin.write_bytes(b"new pin")
+        self.assertNotEqual(pinned, shortcut.shortcut_state())
+        self.pin.unlink()
+        self.assertEqual(initial, shortcut.shortcut_state())
+
+    @skipUnless(sys.platform == "win32", "uses Windows Script Host")
+    def test_only_matching_pins_change_and_receive_shell_notifications(self):
+        old, new = shortcut.icon_path("daiqing"), shortcut.icon_path("celadon")
+        target, _ = shortcut.launch_command()
+        with patch.object(shortcut, "launch_command", return_value=(target, '//nologo "D:\\other\\start.vbs"')):
+            shortcut.write_lnk(old)
+        other = self.folder / "Open bookmarks.lnk"
+        original = self.link.read_bytes()
+        other.write_bytes(original)
+        shortcut.write_lnk(old)
+        self.assertFalse(self.pin.exists())
+        self.pin.write_bytes(self.link.read_bytes())
+        installer = self.folder / "打开书签.lnk"
+        direct = (ROOT / "runtime/python/pythonw.exe", f'-X utf8 "{shortcut.MANAGE}"')
+        with patch.object(shortcut, "launch_command", return_value=direct):
+            shortcut.write_lnk(old)
+        installer.write_bytes(self.link.read_bytes())
+        with patch.object(shortcut, "notify_taskbar") as notify:
+            shortcut.write_lnk(new)
+            notify.assert_called_once_with([self.pin, installer])
+            notify.reset_mock()
+            shortcut.write_lnk(new)
+            notify.assert_not_called()
+        self.assertEqual(other.read_bytes(), original)
+        for pin in (self.pin, installer):
+            self.assertIn(new.name.encode("utf-16-le"), pin.read_bytes())
+        self.assertIn(str(shortcut.MANAGE).encode("utf-16-le"), installer.read_bytes())
 
 
 class ThemeIconTests(TestCase):

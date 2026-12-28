@@ -13,7 +13,7 @@ function sendShortcutIcon() {
 function syncShortcutIcon(skin) {
   clearTimeout(shortcutIconTimer);
   shortcutIconPending = skin;
-  shortcutIconTimer = setTimeout(sendShortcutIcon, 800);
+  shortcutIconTimer = setTimeout(sendShortcutIcon, 150);
 }
 function setupChoice(list, key, containerId, resolve) {
   const root = document.documentElement;

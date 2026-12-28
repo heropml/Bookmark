@@ -74,16 +74,41 @@ def shortcut_files() -> list[Path]:
     return [LNK, desk] if desk.parent.is_dir() else [LNK]
 
 
+def taskbar_files() -> list[Path]:
+    """Windows keeps separate copies of pins from the desktop and Start menu."""
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return []
+    folder = Path(appdata) / "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"
+    names = (LNK.name, "打开书签.lnk", "Open bookmarks.lnk")
+    return [folder / name for name in names if (folder / name).is_file()]
+
+
 def shortcut_state() -> tuple:
     """Changes whenever a shortcut is written, recreated or removed, by this app or anything else."""
     state = []
-    for path in shortcut_files():
+    for path in shortcut_files() + taskbar_files():
         try:
             stat = path.stat()
             state.append((str(path), stat.st_mtime_ns, stat.st_size))
         except OSError:
             state.append((str(path), None, None))
     return tuple(state)
+
+
+def notify_taskbar(paths: list[Path]) -> None:
+    """Refresh changed pins together. Windows 11 can keep stale taskbar artwork after UPDATEITEM."""
+    import ctypes
+
+    notify = ctypes.WinDLL("shell32").SHChangeNotify
+    notify.argtypes = (ctypes.c_long, ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_void_p)
+    notify.restype = None
+    # SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT
+    for path in paths:
+        notify(0x2000, 0x0005 | 0x2000, str(path), None)
+    # SHCNE_ASSOCCHANGED with SHCNF_FLUSH invalidates the Shell icon cache.
+    # Only send it once, and only when a pinned icon actually changed.
+    notify(0x08000000, 0x1000, None, None)
 
 
 def write_lnk(icon: Path) -> None:
@@ -100,6 +125,37 @@ def write_lnk(icon: Path) -> None:
             "s.WindowStyle = 1",
             "s.Save",
         ]
+    pins = taskbar_files()
+    if pins:
+        # An installer link can still point directly to pythonw after the desktop
+        # link switches to start.vbs. Never retarget or create a taskbar pin.
+        pythonw = ROOT / "runtime" / "python" / "pythonw.exe"
+        commands = [(target, arguments), (pythonw, '-X utf8 "%s"' % MANAGE)]
+        lines += [
+            'Set fs = CreateObject("Scripting.FileSystemObject")',
+            'newIcon = "%s"' % _vbs_str(str(icon) + ",0"),
+        ]
+        for index, pin in enumerate(pins):
+            lines += [
+                'p = "%s"' % _vbs_str(pin),
+                'If fs.FileExists(p) Then',
+                '  Set s = w.CreateShortcut(p)',
+                '  matches = False',
+            ]
+            for exe, args in commands:
+                lines.append(
+                    '  If StrComp(s.TargetPath, "%s", 1) = 0 And '
+                    'StrComp(s.Arguments, "%s", 1) = 0 Then matches = True'
+                    % (_vbs_str(exe), _vbs_str(args))
+                )
+            lines += [
+                '  If matches And StrComp(s.IconLocation, newIcon, 1) <> 0 Then',
+                '    s.IconLocation = newIcon',
+                '    s.Save',
+                '    WScript.Echo %d' % index,
+                '  End If',
+                'End If',
+            ]
     vbs = tempfile.NamedTemporaryFile("wb", suffix=".vbs", delete=False)
     try:
         vbs.write(b"\xff\xfe" + "\r\n".join(lines).encode("utf-16-le"))
@@ -111,9 +167,13 @@ def write_lnk(icon: Path) -> None:
             capture_output=True,
             text=True,
             errors="replace",
+            timeout=10,
         )
         if result.returncode:
             raise RuntimeError((result.stdout + result.stderr).strip())
+        changed = [pins[int(index)] for index in result.stdout.splitlines() if index.isdecimal()]
+        if changed:
+            notify_taskbar(changed)
     finally:
         os.unlink(vbs.name)
 
