@@ -1,6 +1,7 @@
 """Check generated files without requiring an image library in the test environment."""
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -18,8 +19,10 @@ class TaskbarIconTests(TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
-        self.link = root / "书签.lnk"
+        root = Path(temp.name).resolve()
+        # Windows Script Host can depend on the system ANSI code page.
+        self.link = root / "Bookmark.lnk"
+        self.enterContext(patch.object(shortcut, "LNK", self.link))
         self.folder = root / "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"
         self.folder.mkdir(parents=True)
         self.pin = self.folder / self.link.name
@@ -39,17 +42,29 @@ class TaskbarIconTests(TestCase):
 
     @skipUnless(sys.platform == "win32", "uses Windows Script Host")
     def test_only_matching_pins_change_and_receive_shell_notifications(self):
+        # A Windows runner can have cscript.exe but no enabled VBScript engine.
+        # Check the host independently of the shortcut code, including silent exit 0.
+        probe = self.link.with_name("probe.vbs")
+        probe.write_text('WScript.Echo "VBScript ready"\r\n', encoding="utf-16")
+        host = subprocess.run([r"C:\Windows\System32\cscript.exe", "//nologo", str(probe)],
+                              capture_output=True, timeout=10)
+        if b"VBScript ready" not in host.stdout:
+            self.skipTest(f"VBScript unavailable (CScript exit {host.returncode})")
+
         old, new = shortcut.icon_path("daiqing"), shortcut.icon_path("celadon")
         target, _ = shortcut.launch_command()
         with patch.object(shortcut, "launch_command", return_value=(target, '//nologo "D:\\other\\start.vbs"')):
-            shortcut.write_lnk(old)
+            shortcut.write_lnk(new)
         other = self.folder / "Open bookmarks.lnk"
         original = self.link.read_bytes()
         other.write_bytes(original)
-        shortcut.write_lnk(old)
+        with patch.object(shortcut, "notify_taskbar") as notify:
+            shortcut.write_lnk(old)
+            notify.assert_not_called()
         self.assertFalse(self.pin.exists())
         self.pin.write_bytes(self.link.read_bytes())
-        installer = self.folder / "打开书签.lnk"
+        self.assertEqual(other.read_bytes(), original)
+        installer = other
         direct = (ROOT / "runtime/python/pythonw.exe", f'-X utf8 "{shortcut.MANAGE}"')
         with patch.object(shortcut, "launch_command", return_value=direct):
             shortcut.write_lnk(old)
@@ -60,7 +75,6 @@ class TaskbarIconTests(TestCase):
             notify.reset_mock()
             shortcut.write_lnk(new)
             notify.assert_not_called()
-        self.assertEqual(other.read_bytes(), original)
         for pin in (self.pin, installer):
             self.assertIn(new.name.encode("utf-16-le"), pin.read_bytes())
         self.assertIn(str(shortcut.MANAGE).encode("utf-16-le"), installer.read_bytes())
